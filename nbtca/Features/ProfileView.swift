@@ -5,7 +5,6 @@ struct ProfileView: View {
     @State private var auth = AuthStore.shared
     @State private var settings = AppSettings.shared
     @State private var showLogin = false
-    @State private var showServer = false
     @State private var showLogout = false
     var body: some View {
         List {
@@ -40,14 +39,7 @@ struct ProfileView: View {
                         Text("技术员").tag("member"); Text("报修用户").tag("client")
                     } label: { Label("界面视角", systemImage: "person.badge.key") }.profileRowSeparator()
                 }
-                Button { showServer = true } label: {
-                    HStack {
-                        Label("后端服务器", systemImage: "server.rack").foregroundStyle(.primary)
-                        Spacer()
-                        Text(URL(string: settings.baseURL)?.host ?? "未配置").font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                        Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
-                    }
-                }.profileRowSeparator()
+
             }
             Section("学校服务") {
                 NavigationLink { AcademicView() } label: { Label("教务查询与学校登录", systemImage: "graduationcap") }.profileRowSeparator()
@@ -61,7 +53,6 @@ struct ProfileView: View {
             }
         }.readableContent().navigationTitle("个人中心")
             .sheet(isPresented: $showLogin) { LoginView() }
-            .sheet(isPresented: $showServer) { ServerSettingsView() }
             .confirmationDialog("退出当前 NBTCA 账号？", isPresented: $showLogout, titleVisibility: .visible) { Button("退出登录", role: .destructive) { auth.logout() } }
     }
 }
@@ -70,32 +61,6 @@ private extension View {
     func profileRowSeparator() -> some View {
         // Keep the divider at the row inset instead of following each label's text.
         alignmentGuide(.listRowSeparatorLeading) { dimensions in dimensions[.leading] }
-    }
-}
-
-struct ServerSettingsView: View {
-    @Environment(\.dismiss) private var dismiss
-    @State private var address = AppSettings.shared.baseURL
-    @State private var error: String?
-    var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    TextField("https://服务器地址/api/v1", text: $address, axis: .vertical)
-                        .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
-                } header: { Text("后端 API 地址") }
-                if let error { Section { Text(error).foregroundStyle(.red) } }
-            }.readableContent(maxWidth: 720).navigationTitle("后端服务器").navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("保存") {
-                            do { AppSettings.shared.baseURL = try AppSettings.normalizeURL(address); dismiss() }
-                            catch { self.error = error.localizedDescription }
-                        }
-                    }
-                }
-        }.presentationSizing(.form)
     }
 }
 

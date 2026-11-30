@@ -8,6 +8,15 @@ nonisolated struct SavedTimetable: Codable, Identifiable, Sendable {
     var id: String { term.id }
 }
 
+nonisolated struct SavedAcademicRecords: Codable, Identifiable, Sendable {
+    let term: AcademicTerm
+    var exams: [AcademicExam]?
+    var grades: [AcademicGrade]?
+    var examsSavedAt: Date?
+    var gradesSavedAt: Date?
+    var id: String { term.id }
+}
+
 nonisolated struct UpcomingClasses: Sendable {
     let termID: String
     let events: [TimetableCalendarEvent]
@@ -23,6 +32,7 @@ nonisolated enum TimetableCacheError: LocalizedError {
 final class TimetableCache {
     static let shared = TimetableCache()
     private(set) var entries: [SavedTimetable] = []
+    private(set) var records: [SavedAcademicRecords] = []
     private(set) var selectedTermID = ""
     private(set) var error: String?
     @ObservationIgnored private let directory: URL
@@ -31,6 +41,7 @@ final class TimetableCache {
         let version: Int
         let selectedTermID: String
         let entries: [SavedTimetable]
+        let records: [SavedAcademicRecords]?
     }
     init(directory: URL = URL.applicationSupportDirectory.appendingPathComponent("Academic", isDirectory: true)) {
         self.directory = directory
@@ -42,11 +53,37 @@ final class TimetableCache {
             guard archive.version == 1, archive.entries.count <= 20,
                   Set(archive.entries.map(\.id)).count == archive.entries.count,
                   archive.entries.allSatisfy({ Self.valid($0.timetable) }) else { throw TimetableCacheError.invalidData }
+            let records = archive.records ?? []
+            guard records.count <= 20, Set(records.map(\.id)).count == records.count,
+                  records.allSatisfy({ ($0.exams?.count ?? 0) <= 10000 && ($0.grades?.count ?? 0) <= 10000 }) else { throw TimetableCacheError.invalidData }
+            self.records = records
             entries = archive.entries.sorted { $0.savedAt > $1.savedAt }
-            selectedTermID = entries.contains(where: { $0.id == archive.selectedTermID }) ? archive.selectedTermID : entries.first?.id ?? ""
+            selectedTermID = terms.contains(where: { $0.id == archive.selectedTermID }) ? archive.selectedTermID : terms.first?.id ?? ""
         } catch { self.error = TimetableCacheError.invalidData.localizedDescription }
     }
     func saved(for termID: String) -> SavedTimetable? { entries.first { $0.id == termID } }
+    var terms: [AcademicTerm] {
+        var seen = Set<String>()
+        return (entries.map(\.term) + records.map(\.term)).filter { seen.insert($0.id).inserted }
+    }
+    func savedRecords(for termID: String) -> SavedAcademicRecords? { records.first { $0.id == termID } }
+    func saveExams(_ exams: [AcademicExam], term: AcademicTerm, at date: Date = Date()) throws {
+        guard exams.count <= 10000 else { throw TimetableCacheError.invalidData }
+        var saved = savedRecords(for: term.id) ?? SavedAcademicRecords(term: term)
+        saved.exams = exams; saved.examsSavedAt = date
+        try saveRecords(saved)
+    }
+    func saveGrades(_ grades: [AcademicGrade], term: AcademicTerm, at date: Date = Date()) throws {
+        guard grades.count <= 10000 else { throw TimetableCacheError.invalidData }
+        var saved = savedRecords(for: term.id) ?? SavedAcademicRecords(term: term)
+        saved.grades = grades; saved.gradesSavedAt = date
+        try saveRecords(saved)
+    }
+    private func saveRecords(_ saved: SavedAcademicRecords) throws {
+        let next = Array(([saved] + records.filter { $0.id != saved.id }).prefix(20))
+        try write(entries, selected: saved.id, records: next)
+        records = next; selectedTermID = saved.id
+    }
     func save(_ timetable: AcademicTimetable, term: AcademicTerm, at date: Date = Date()) throws {
         guard Self.valid(timetable) else { throw TimetableCacheError.invalidData }
         let saved = SavedTimetable(term: term, timetable: timetable, savedAt: date)
@@ -56,20 +93,20 @@ final class TimetableCache {
         entries = next; selectedTermID = term.id; error = nil
     }
     func select(_ termID: String) throws {
-        guard termID != selectedTermID, entries.contains(where: { $0.id == termID }) else { return }
+        guard termID != selectedTermID, terms.contains(where: { $0.id == termID }) else { return }
         try write(entries, selected: termID)
         selectedTermID = termID
     }
     func clear() throws {
-        entries = []; selectedTermID = ""; error = nil
+        entries = []; records = []; selectedTermID = ""; error = nil
         if FileManager.default.fileExists(atPath: file.path) { try FileManager.default.removeItem(at: file) }
     }
-    private func write(_ entries: [SavedTimetable], selected: String) throws {
+    private func write(_ entries: [SavedTimetable], selected: String, records: [SavedAcademicRecords]? = nil) throws {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         var folder = directory
         var values = URLResourceValues(); values.isExcludedFromBackup = true
         try folder.setResourceValues(values)
-        let data = try JSONEncoder().encode(Archive(version: 1, selectedTermID: selected, entries: entries))
+        let data = try JSONEncoder().encode(Archive(version: 1, selectedTermID: selected, entries: entries, records: records ?? self.records))
         guard data.count <= 4 * 1024 * 1024 else { throw TimetableCacheError.invalidData }
         var options: Data.WritingOptions = [.atomic]
         #if os(iOS)

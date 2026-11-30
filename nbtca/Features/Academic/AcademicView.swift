@@ -19,7 +19,7 @@ struct AcademicView: View {
                     if let error = store.error { NoticeView(message: error) }
                     if let notice = store.sessionNotice { NoticeView(message: notice) }
                     if let notice = store.cacheNotice { NoticeView(message: notice) }
-                    if store.hasSession || store.hasSavedTimetables { queryControls }
+                    if store.hasSession || store.hasSavedRecords { queryControls }
                     if store.kind == .timetable, store.timetable != nil {
                         if store.isUsingSavedTimetable {
                             HStack {
@@ -33,6 +33,18 @@ struct AcademicView: View {
                         if store.hasSession, store.error != nil {
                             Button("重新查询") { Task { await store.reload() } }.buttonStyle(.bordered)
                         } else if !store.hasSession, network.route != nil, !network.checking, !store.validating {
+                            Button("登录教务系统") { loginRoute = network.route; showLogin = true }.buttonStyle(.bordered)
+                        }
+                    } else if store.kind != .timetable, store.hasSavedCurrentQuery {
+                        HStack {
+                            Label("本地教务数据", systemImage: "internaldrive")
+                            Spacer()
+                            if let date = store.savedQueryAt { Text(AppDate.display(date)) }
+                        }.font(.caption).foregroundStyle(.secondary)
+                        if store.loading || network.checking || store.validating { ProgressView().frame(maxWidth: .infinity) }
+                        if store.kind == .exams { examsContent(columns: columns) }
+                        else { gradesContent(columns: columns) }
+                        if !store.hasSession, network.route != nil, !network.checking, !store.validating {
                             Button("登录教务系统") { loginRoute = network.route; showLogin = true }.buttonStyle(.bordered)
                         }
                     } else if network.checking || store.validating {
@@ -65,7 +77,12 @@ struct AcademicView: View {
         .background(Color.canvas).navigationTitle(initialKind.title).navigationBarTitleDisplayMode(.inline)
         .searchable(text: $search, prompt: "搜索课程、教师或地点")
         .toolbar {
-            if store.hasSession || store.hasRememberedSession {
+            if store.hasSession {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("同步", systemImage: "arrow.clockwise") { Task { await store.reload() } }.disabled(store.loading || store.validating)
+                }
+            }
+            if store.hasSession || store.hasRememberedSession || store.hasSavedRecords {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("退出学校登录", systemImage: "power") { showLogout = true }
                         .labelStyle(.iconOnly)

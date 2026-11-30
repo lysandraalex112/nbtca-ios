@@ -22,6 +22,45 @@ final class TimetableCacheTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: directory) }
         try body(TimetableCache(directory: directory), directory)
     }
+    func testExamAndGradeSnapshotsSurviveRelaunchWithIndependentTerms() throws {
+        try withCache { cache, directory in
+            let exams = try AcademicParser.exams([["kcmc":"考试课程","kssj":"2026-11-04(09:00-11:00)","cdmc":"A101"]])
+            let grades = try AcademicParser.grades([["kcmc":"成绩课程","cj":"90","xf":"2"]])
+            let savedAt = date("08:00")
+            try cache.saveExams(exams, term:term, at:savedAt)
+            try cache.saveGrades(grades, term:term, at:savedAt)
+            try cache.saveExams([], term:previous)
+            try cache.select(term.id)
+            let restored = TimetableCache(directory:directory)
+            XCTAssertEqual(restored.selectedTermID,term.id)
+            XCTAssertEqual(restored.savedRecords(for:term.id)?.exams?.first?.name,"考试课程")
+            XCTAssertEqual(restored.savedRecords(for:term.id)?.grades?.first?.grade,"90")
+            XCTAssertEqual(restored.savedRecords(for:term.id)?.examsSavedAt,savedAt)
+            XCTAssertEqual(restored.savedRecords(for:previous.id)?.exams?.count,0)
+            XCTAssertNil(restored.savedRecords(for:previous.id)?.grades)
+            let offline = AcademicStore(cache:restored)
+            offline.kind = .exams
+            XCTAssertTrue(offline.hasSavedCurrentQuery); XCTAssertEqual(offline.exams.count,1)
+            offline.kind = .grades
+            XCTAssertTrue(offline.hasSavedCurrentQuery); XCTAssertEqual(offline.grades.count,1)
+            XCTAssertFalse(offline.canQuery)
+            try restored.clear()
+            XCTAssertTrue(TimetableCache(directory:directory).records.isEmpty)
+        }
+    }
+    func testExistingTimetableArchiveMigratesWithoutRequiringRecordSnapshots() throws {
+        try withCache { cache,directory in
+            try cache.save(timetable(),term:term)
+            let file = directory.appendingPathComponent("timetables.json")
+            var json = try XCTUnwrap(JSONSerialization.jsonObject(with:Data(contentsOf:file)) as? [String:Any])
+            json.removeValue(forKey:"records")
+            try JSONSerialization.data(withJSONObject:json).write(to:file)
+            let migrated = TimetableCache(directory:directory)
+            XCTAssertNotNil(migrated.saved(for:term.id)); XCTAssertTrue(migrated.records.isEmpty)
+            try migrated.saveExams([],term:term)
+            XCTAssertNotNil(TimetableCache(directory:directory).saved(for:term.id))
+        }
+    }
     func testRelaunchRestoresCompleteParsedTimetable() throws {
         try withCache { cache, directory in
             var schedule = timetable(days: [AcademicCalendarDay(week: 6, weekday: 3, date: "2026-10-21")])

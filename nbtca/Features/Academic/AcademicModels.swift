@@ -129,11 +129,11 @@ nonisolated struct AcademicTimetable: Codable, Sendable {
         return first.start + " – " + last.end
     }
 }
-nonisolated struct AcademicExam: Identifiable, Sendable {
+nonisolated struct AcademicExam: Codable, Identifiable, Sendable {
     let id, name, examName, timeText, location, campus, seat, assessment: String
     let start, end: Date?
 }
-nonisolated struct AcademicGrade: Identifiable, Sendable {
+nonisolated struct AcademicGrade: Codable, Identifiable, Sendable {
     let id, name, grade, credits, point, nature, examNature, remark: String
     let voided: Bool?
 }

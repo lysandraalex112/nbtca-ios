@@ -35,12 +35,12 @@ struct NewsroomView: View {
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button("刷新", systemImage: "arrow.clockwise") {
-                    Task { await store.refresh(baseURL: AppSettings.shared.baseURL) }
+                    Task { await store.refresh(baseURL: NbtcaEndpoints.rss) }
                 }.disabled(store.loading)
             }
         }
-        .task(id: AppSettings.shared.baseURL) {
-            await store.loadIfNeeded(baseURL: AppSettings.shared.baseURL)
+        .task(id: NbtcaEndpoints.rss) {
+            await store.loadIfNeeded(baseURL: NbtcaEndpoints.rss)
         }
     }
 
@@ -85,7 +85,7 @@ struct NewsroomView: View {
                 }
                 if let error = store.error {
                     NoticeView(message: store.cached ? "正在展示上次加载的内容。\(error)" : error)
-                    Button("重新加载") { Task { await store.refresh(baseURL: AppSettings.shared.baseURL) } }.buttonStyle(.bordered)
+                    Button("重新加载") { Task { await store.refresh(baseURL: NbtcaEndpoints.rss) } }.buttonStyle(.bordered)
                 }
                 if let feed = store.feed, !feed.all.isEmpty {
                     SectionHeading(title: category == "全部" ? "最新动态" : category, detail: "\(pageArticles.count) 篇内容")
@@ -136,7 +136,7 @@ struct ArticleDetailView: View {
     @State private var readerID = UUID()
     @State private var cachedAt: Date?
     private struct Snapshot: Codable { let article: NewsArticle; let html: String?; let savedAt: Date }
-    private var cacheKey: String { AppSettings.shared.baseURL + "|" + article.id + "|" + article.articleURL }
+    private var cacheKey: String { NbtcaEndpoints.rss + "|" + article.id + "|" + article.articleURL }
     @ScaledMetric(relativeTo: .body) private var fontSize: CGFloat = 17
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.openURL) private var openURL
@@ -179,19 +179,17 @@ struct ArticleDetailView: View {
                 cachedAt = saved.savedAt; readerID = UUID(); return
             } catch { /* Fetch a fresh copy if a cached document cannot render. */ }
         }
-        // Fetch the original independently: the BFF may have flattened its tables
-        // and paragraphs. Markdown remains available when the site is offline.
-        async let page = try? ArticlePage.fetch(article.articleURL)
-        if article.markdown.isEmpty {
-            do { article = try await APIClient.shared.article(article.id) }
-            catch is CancellationError { return }
-            catch { if article.summary.isEmpty { self.error = error.localizedDescription } }
+        // RSS supplies metadata; the original page supplies the complete structured body.
+        let original: String?
+        do { original = try await ArticlePage.fetch(article.articleURL) }
+        catch is CancellationError { return }
+        catch { original = nil; self.error = error.localizedDescription }
+        if original == nil && article.markdown.isEmpty {
+            if document != nil { error = "正文更新失败，正在显示已保存的内容" }
+            else if error == nil { error = "文章加载失败，请检查网络后重试" }
+            return
         }
-        let original = await page
         guard !Task.isCancelled else { return }
-        if original == nil && article.markdown.isEmpty && document != nil {
-            error = "正文更新失败，正在显示已保存的内容"; return
-        }
         do {
             document = try ArticleReaderView.document(article: article, originalHTML: original)
             readerID = UUID(); error = nil; cachedAt = nil
@@ -204,5 +202,5 @@ struct ArticleDetailView: View {
 }
 
 private extension NewsroomStore {
-    static let shared = NewsroomStore { _ in try await APIClient.shared.object("/newsroom/feed") }
+    static let shared = NewsroomStore { _ in try await PublicContent.shared.feed() }
 }
