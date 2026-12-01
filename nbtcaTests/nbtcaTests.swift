@@ -60,41 +60,12 @@ final class nbtcaTests: XCTestCase {
         let random = try Logto.random()
         XCTAssertEqual(random.count, 64); XCTAssertFalse(random.contains("=")); XCTAssertNotEqual(random, try Logto.random())
     }
-    func testBaseURLValidation() throws {
-        XCTAssertEqual(try AppSettings.normalizeURL(" example.com/api/v1/ "), "https://example.com/api/v1")
-        XCTAssertThrowsError(try AppSettings.normalizeURL("ftp://example.com"))
-        XCTAssertThrowsError(try AppSettings.normalizeURL("https://user:pass@example.com"))
-        XCTAssertThrowsError(try AppSettings.normalizeURL("https://example.com/api?v=1"))
-        XCTAssertThrowsError(try AppSettings.normalizeURL(""))
-    }
-    func testBFFBusinessErrorIsNotTreatedAsSuccess() {
-        XCTAssertThrowsError(try APIClient.unwrap(["code": 10, "message": "上游不可用"])) { error in
-            XCTAssertEqual(error.localizedDescription, "上游不可用")
-        }
-    }
-    func testBFFFeedEnvelopeAndDoesNotSendAccessToken() async throws {
-        let client = client { request in
-            XCTAssertEqual(request.url?.absoluteString, "https://bff.example/api/v1/newsroom/feed")
-            XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
-            return (200, ["code": 0, "data": ["featured": [["id": "a", "title": "真实内容"]], "recent": []]])
-        }
-        let feed = try await client.feed()
-        XCTAssertEqual(feed.all.first?.title, "真实内容")
-    }
-    func testArticleIDContainingSlashIsEncodedAsSinglePathSegment() async throws {
-        let client = client { request in
-            XCTAssertTrue(request.url!.absoluteString.contains("blogs%2FTech%2Ftest"))
-            return (200, ["code": 0, "data": ["id": "blogs/Tech/test"]])
-        }
-        let article = try await client.article("blogs/Tech/test")
-        XCTAssertEqual(article.id, "blogs/Tech/test")
-    }
     func testHTTPAuthorizationFailureCarriesStatusAndMessage() async throws {
         let client = client { _ in (403, ["detail": "无权操作"]) }
-        do { _ = try await client.feed(); XCTFail("403 should throw") }
+        do { _ = try await client.object("/test"); XCTFail("403 should throw") }
         catch let error as APIError { XCTAssertEqual(error.status, 403); XCTAssertEqual(error.message, "无权操作") }
     }
-    func testCreateAndAdminActionsUseSaturdayInsteadOfBFF() async throws {
+    func testCreateAndAdminActionsUseSaturday() async throws {
         let client = client { request in
             XCTAssertEqual(request.url?.absoluteString, "https://api.nbtca.space/v2/client/event")
             XCTAssertEqual(request.httpMethod, "POST")

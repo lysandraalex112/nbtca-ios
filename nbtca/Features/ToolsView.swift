@@ -5,7 +5,6 @@ struct ToolsView: View {
     @State private var error: String?
     @State private var loading = false
     @State private var loadGeneration = UUID()
-    @State private var loadedBaseURL: String?
     var body: some View {
         AdaptivePage { columnCount in
             ScrollView {
@@ -77,13 +76,17 @@ struct ToolsView: View {
                         }
                     }
                     if loading { ProgressView("正在检查服务状态…").frame(maxWidth: .infinity).padding(30) }
-                    if let error { LoadFailure(message: error) { Task { await load() } } }
+                    if status?.offline == true { NoticeView(message: "网络不可用，显示上次获取的服务状态") }
+                    if let error { LoadFailure(message: error) { Task { await load(force: true) } } }
                     ExternalLink(title: "打开完整状态页", url: "https://status.nbtca.space")
                         .font(.subheadline).frame(maxWidth: .infinity).padding()
                 }.pageContent(maxWidth: AppLayout.gridMaxWidth)
             }
         }.background(Color.canvas).navigationTitle("极客工具")
-            .refreshable { await load() }.task(id: AppSettings.shared.baseURL) { await load() }
+            .refreshable { await load(force: true) }.task { await load() }
+            .toolbar {
+                Button("刷新服务状态", systemImage: "arrow.clockwise") { Task { await load(force: true) } }.disabled(loading)
+            }
     }
     private func toolTile(_ title: String, subtitle: String? = nil, icon: String, color: Color) -> some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -97,14 +100,12 @@ struct ToolsView: View {
     private func statusColor(_ state: String) -> Color {
         state == "operational" ? .green : ["degraded", "partial"].contains(state) ? .orange : state == "unknown" ? .secondary : .red
     }
-    private func load() async {
+    private func load(force: Bool = false) async {
         let generation = UUID(); loadGeneration = generation
-        let base = AppSettings.shared.baseURL
-        if loadedBaseURL != base { status = nil; loadedBaseURL = base }
         loading = true; error = nil
         defer { if generation == loadGeneration { loading = false } }
         do {
-            let result = try await APIClient.shared.status()
+            let result = try await APIClient.shared.status(force: force)
             try Task.checkCancellation(); guard generation == loadGeneration else { return }
             status = result
         }
@@ -127,7 +128,7 @@ struct AssociationCalendarView: View {
                         ExternalLink(title: "订阅协会日历", url: "https://ical.nbtca.space/events.ics", symbol: "calendar.badge.plus")
                     }
                     if loading { ProgressView("正在加载活动…").frame(maxWidth: .infinity).padding(40) }
-                    if let error { LoadFailure(message: error) { Task { await load() } } }
+                    if let error { LoadFailure(message: error) { Task { await load(force: true) } } }
                     if let calendar {
                         SectionHeading(title: "近期活动", detail: "\(calendar.events.count) 项安排")
                         if calendar.events.isEmpty { ContentUnavailableView("近期暂无协会活动", systemImage: "calendar") }
@@ -144,6 +145,7 @@ struct AssociationCalendarView: View {
                                             Text(event.timeLabel).font(.caption).foregroundStyle(.secondary)
                                         }.padding(.top, 8)
                                     }
+                                    if !event.location.isEmpty { Label(event.location, systemImage: "mappin.and.ellipse").font(.subheadline).foregroundStyle(.secondary) }
                                     if !event.description.isEmpty { Text(event.description).font(.subheadline).foregroundStyle(.secondary).textSelection(.enabled) }
                                     ExternalLink(title: "查看活动详情", url: event.url)
                                 }
@@ -153,13 +155,13 @@ struct AssociationCalendarView: View {
                 }.pageContent(maxWidth: AppLayout.gridMaxWidth)
             }
         }.background(Color.canvas).navigationTitle("协会活动日历").navigationBarTitleDisplayMode(.inline)
-            .refreshable { await load() }.task { await load() }
+            .refreshable { await load(force: true) }.task { await load() }
     }
-    private func load() async {
+    private func load(force: Bool = false) async {
         let generation = UUID(); loadGeneration = generation
         loading = true; defer { if generation == loadGeneration { loading = false } }
         do {
-            let result = try await APIClient.shared.calendar()
+            let result = try await APIClient.shared.calendar(force: force)
             try Task.checkCancellation(); guard generation == loadGeneration else { return }
             calendar = result; error = nil
         }

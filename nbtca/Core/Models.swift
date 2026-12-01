@@ -3,12 +3,12 @@ import Foundation
 typealias JSONObject = [String: Any]
 
 extension Dictionary where Key == String, Value == Any {
-    func string(_ key: String, default fallback: String = "") -> String {
+    nonisolated func string(_ key: String, default fallback: String = "") -> String {
         guard let value = self[key], !(value is NSNull) else { return fallback }
         return value as? String ?? String(describing: value)
     }
-    func objects(_ key: String) -> [JSONObject] { self[key] as? [JSONObject] ?? [] }
-    func strings(_ key: String) -> [String] { self[key] as? [String] ?? [] }
+    nonisolated func objects(_ key: String) -> [JSONObject] { self[key] as? [JSONObject] ?? [] }
+    nonisolated func strings(_ key: String) -> [String] { self[key] as? [String] ?? [] }
 }
 
 struct NewsArticle: Identifiable, Codable {
@@ -37,12 +37,12 @@ struct NewsFeed {
 }
 
 struct AssociationEvent: Identifiable {
-    let id, title, description, url: String
+    let id, title, description, url, location: String
     let start, end: Date?
     let allDay: Bool
     init(_ json: JSONObject) {
         id = json.string("id"); title = json.string("title")
-        description = json.string("description"); url = json.string("url")
+        description = json.string("description"); url = json.string("url"); location = json.string("location")
         start = AppDate.parse(json.string("start")); end = AppDate.parse(json.string("end"))
         allDay = json["all_day"] as? Bool ?? false
     }
@@ -66,11 +66,13 @@ struct AssociationCalendar {
 
 struct ServiceStatus {
     let state, message: String
+    let offline: Bool
     let updated: Double
     let groups: [ServiceGroup]
     let incidents: [ServiceIncident]
     init(_ json: JSONObject) {
         state = json.string("state", default: "unknown"); message = json.string("message")
+        offline = json["is_offline"] as? Bool ?? false
         updated = json["updated"] as? Double ?? 0
         groups = json.objects("groups").map { ServiceGroup($0) }
         incidents = json.objects("incidents").map { ServiceIncident($0) }
@@ -182,15 +184,6 @@ struct TicketLog: Identifiable {
     }
 }
 
-struct Diagnosis {
-    let source, summary: String
-    let causes, steps, tools: [String]
-    init(_ json: JSONObject) {
-        source = json.string("source"); summary = json.string("summary")
-        causes = json.strings("possible_causes"); steps = json.strings("self_help_steps"); tools = json.strings("recommended_tools")
-    }
-}
-
 struct UserProfile: Codable {
     let sub, name, email, avatar, memberID: String
     let roles: [String]
@@ -221,7 +214,7 @@ struct APIError: LocalizedError {
     var errorDescription: String? { message }
 }
 
-enum AppDate {
+nonisolated enum AppDate {
     static func sameDay(_ first: Date, _ second: Date) -> Bool {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "Asia/Shanghai")!

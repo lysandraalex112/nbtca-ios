@@ -87,7 +87,7 @@ struct RepairHomeView: View {
         }.background(Color.canvas).navigationTitle("维修服务")
             .refreshable { await load(); await loadCalendar() }
             .task(id: loadID) { await load() }
-            .task(id: AppSettings.shared.baseURL) { await loadCalendar() }
+            .task { await loadCalendar() }
             .onChange(of: scenePhase) { _, value in if value == .active { Task { await load() } } }
             .sheet(isPresented: $showLogin) { LoginView() }
             .sheet(isPresented: $showCreate) { TicketFormView(onSaved: { _ in Task { await load() } }) }
@@ -112,8 +112,7 @@ struct RepairHomeView: View {
     }
     private func loadCalendar() async {
         repairDay = nil
-        let base = AppSettings.shared.baseURL
-        if let calendar = try? await APIClient.shared.calendar(), !Task.isCancelled, base == AppSettings.shared.baseURL { repairDay = calendar.events.first { $0.title.contains("维修日") } }
+        if let calendar = try? await APIClient.shared.calendar(), !Task.isCancelled { repairDay = calendar.events.first { $0.title.contains("维修日") } }
     }
 }
 
@@ -127,8 +126,6 @@ struct TicketFormView: View {
     @State private var qq = ""
     @State private var error: String?
     @State private var busy = false
-    @State private var diagnosing = false
-    @State private var diagnosis: Diagnosis?
     @State private var submitted = false
     private var draftKey: String { "ticket." + (ticket?.id ?? "new") }
     private var draftFields: Binding<FormDraft> {
@@ -152,18 +149,6 @@ struct TicketFormView: View {
                     TextField("设备型号，例如 ThinkPad T14", text: $model)
                     TextField("请描述故障现象、出现时间和已尝试的操作", text: $problem, axis: .vertical).lineLimit(5...12)
                 }
-                Section {
-                    Button { Task { await diagnose() } } label: {
-                        HStack { Label("AI 故障预检", systemImage: "sparkles"); Spacer(); if diagnosing { ProgressView() } }
-                    }.disabled(problem.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || diagnosing || busy)
-                    if let diagnosis {
-                        Text(diagnosis.source == "dify" ? "AI 预检建议" : "基础预检建议（\(diagnosis.source)）").font(.caption).foregroundStyle(.secondary)
-                        if !diagnosis.summary.isEmpty { Text(diagnosis.summary).font(.subheadline) }
-                        diagnosisRows("可能原因", values: diagnosis.causes)
-                        diagnosisRows("自助排查", values: diagnosis.steps)
-                        if !diagnosis.tools.isEmpty { Text("推荐工具：" + diagnosis.tools.joined(separator: "、")).font(.caption) }
-                    }
-                }
                 Section("联系方式") {
                     TextField("联系电话（必填）", text: $phone).keyboardType(.phonePad)
                     TextField("QQ（选填）", text: $qq).keyboardType(.numberPad)
@@ -172,26 +157,12 @@ struct TicketFormView: View {
                 Section {
                     Button { Task { await save() } } label: {
                         HStack { Spacer(); if busy { ProgressView() }; Text(ticket == nil ? "提交维修预约" : "保存修改"); Spacer() }
-                    }.disabled(!valid || busy || diagnosing)
+                    }.disabled(!valid || busy)
                 }
             }.readableContent(maxWidth: 720).navigationTitle(ticket == nil ? "预约维修" : "编辑工单").navigationBarTitleDisplayMode(.inline)
                 .modifier(DraftProtection(fields: draftFields, submitted: $submitted,
-                    account: AuthStore.shared.user?.sub ?? "", key: draftKey, busy: busy || diagnosing))
-                .onChange(of: problem) { _, _ in diagnosis = nil }
-                .onChange(of: model) { _, _ in diagnosis = nil }
+                    account: AuthStore.shared.user?.sub ?? "", key: draftKey, busy: busy))
         }.presentationSizing(.form)
-    }
-    @ViewBuilder private func diagnosisRows(_ title: String, values: [String]) -> some View {
-        if !values.isEmpty {
-            Text(title).font(.subheadline.bold())
-            ForEach(Array(values.enumerated()), id: \.offset) { index, text in Text("\(index + 1). \(text)").font(.subheadline).foregroundStyle(.secondary) }
-        }
-    }
-    private func diagnose() async {
-        diagnosing = true; error = nil; let text = problem; let device = model
-        defer { diagnosing = false }
-        do { let result = try await APIClient.shared.diagnose(model: device, problem: text); if text == problem && device == model { diagnosis = result } }
-        catch { self.error = "预检暂不可用，可直接提交报修。" + error.localizedDescription }
     }
     private func save() async {
         guard valid, !busy else { return }

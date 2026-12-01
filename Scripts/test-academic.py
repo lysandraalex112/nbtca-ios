@@ -15,13 +15,16 @@ with tempfile.TemporaryDirectory(prefix="nbtca-academic-tests-") as folder:
     resources = sources / "Resources"
     resources.mkdir()
     shutil.copy2(repo / "nbtca" / "Resources" / "SchoolCalendar.json", resources / "SchoolCalendar.json")
+    shutil.copy2(repo / "nbtca" / "Resources" / "Card" / "card-parser.js", resources / "card-parser.js")
     for name in ("AcademicModels.swift", "CampusClient.swift", "CampusLoginNavigation.swift", "CampusSessionStorage.swift", "DormitoryModels.swift", "CampusWebSession.swift", "AcademicStore.swift", "DormitoryStore.swift", "TimetableSchedule.swift", "TimetableCalendarExport.swift", "TimetableCalendarDiff.swift", "TimetableCache.swift"):
         shutil.copy2(repo / "nbtca" / "Features" / "Academic" / name, sources / name)
-    for name in ("Models.swift", "FormDraftStore.swift", "AppStore.swift", "APIClient.swift"):
+    for name in ("Models.swift", "FormDraftStore.swift", "AppStore.swift", "APIClient.swift", "PublicContent.swift"):
         shutil.copy2(repo / "nbtca" / "Core" / name, sources / name)
     for name in ("NewsroomStore.swift", "ArticlePage.swift", "ArticleCache.swift", "RepairStore.swift", "PhotoProcessor.swift"):
         shutil.copy2(repo / "nbtca" / "Features" / name, sources / name)
-    for name in ("AcademicTests.swift", "AcademicStoreTests.swift", "OptimizationTests.swift", "nbtcaTests.swift", "NewsroomTests.swift", "TimetableTests.swift", "TimetableCacheTests.swift", "ArticlePageTests.swift", "DormitoryReportTests.swift"):
+    for name in ("CardModels.swift", "CardMediaProcessor.swift", "CardClient.swift"):
+        shutil.copy2(repo / "nbtca" / "Features" / "Card" / name, sources / name)
+    for name in ("PublicContentTests.swift", "CardTests.swift", "CardRequestTests.swift", "AcademicTests.swift", "AcademicStoreTests.swift", "OptimizationTests.swift", "nbtcaTests.swift", "NewsroomTests.swift", "TimetableTests.swift", "TimetableCacheTests.swift", "ArticlePageTests.swift", "DormitoryReportTests.swift"):
         shutil.copy2(repo / "nbtcaTests" / name, tests / name)
     (root / "Package.swift").write_text('''// swift-tools-version: 6.0
 import PackageDescription

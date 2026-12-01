@@ -2,7 +2,7 @@
 
 NBTCA 拔电关机 iOS 客户端，采用 **Swift + SwiftUI** 原生架构开发，支持 **iPhone 与 iPad**。
 
-本仓库专用于 **iOS / iPadOS 端**客户端的开发与维护，与 [Android 客户端](https://github.com/nbtca/nbtca-app)共用协会资讯、维修和基础设施服务。学校查询对接浙大宁波理工学院教务与学工系统。
+iOS / iPadOS 客户端以 Android MD3 版为主要功能参考。两端共用协会资讯、维修和基础设施服务。学校查询对接浙大宁波理工学院教务与学工系统。[Android MD3 客户端](https://github.com/nbtca/nbtca-app-with-md3)
 
 ---
 
@@ -14,14 +14,14 @@ NBTCA 拔电关机 iOS 客户端，采用 **Swift + SwiftUI** 原生架构开发
    - 优先展示本地资讯缓存，已保存的文章正文可离线阅读
 
 2. **电脑报修（Repair）**
-   - 维修预约、AI 故障预检、维修日安排与工单进度追踪
+   - 维修预约、维修日安排与工单进度追踪
    - 支持报修用户、技术员及管理员角色：编辑与取消、接单、报告提交及审核结单
    - 状态筛选与分页，刷新失败保留已有记录
    - 现场照片压缩、上传进度与失败重试，报修及报告文字草稿自动恢复
 
 3. **教务查询（Academic）**
    - 学校统一身份认证，校园网直连与 WebVPN 自动切换
-   - 课表、考试、成绩独立入口，支持学年学期选择
+   - 课表、考试、成绩独立入口，支持学年学期选择，查询结果保存在本地
    - 周课表默认定位本周，展示单双周、跨节及重叠课程；本地课表可离线查看
    - 课表导出到苹果日历，预览新增、更新与失效日程后确认同步
    - 首页显示下一节课提醒；学校密码不由 App 读取或保存
@@ -36,10 +36,17 @@ NBTCA 拔电关机 iOS 客户端，采用 **Swift + SwiftUI** 原生架构开发
    - 基础设施状态、异常组件和服务事件
    - 协会文档与官方网站入口
 
-6. **个人中心（Profile）**
+6. **Card**
+   - 固定分区切换我的卡片、活动券和社员墙；已登录访客可在票夹查看待入场券和票根
+   - 活动按近期和往期展示，按报名表填写所需资料，发券后显示对应票面
+   - 原生卡片翻面与触摸光泽，资料及主色调实时预览
+   - 背景、人像支持 5:7 裁切、缩放、旋转，保存时上传
+   - 独立持久登录，图片缓存按会话隔离；活动券定时确认状态
+
+7. **个人中心（Profile）**
    - 基于 **Logto OAuth2 + PKCE** 登录，使用钥匙串保存凭证并自动续期
    - 按账号实际权限切换报修用户、技术员与管理员视角
-   - 跟随系统、浅色与深色外观，以及自定义 BFF 地址
+   - 跟随系统、浅色与深色外观
    - iPad 自适应布局与多窗口查询，各页面独立保存查询状态
 
 ---
@@ -57,7 +64,9 @@ NBTCA 拔电关机 iOS 客户端，采用 **Swift + SwiftUI** 原生架构开发
 | 日历同步 | EventKit |
 | 构建工具 | Xcode，无第三方 Swift 包依赖 |
 
-资讯、活动日历、服务状态和 AI 预检通过 BFF 请求；维修业务直连 Saturday。学校查询由设备直接访问学校系统，两套登录相互独立。
+资讯直连官网 RSS 和文章页，活动日历直连 `ical.nbtca.space/events.ics`，服务状态直连 `status.nbtca.space/api/status`；维修业务直连 Saturday。Card 对接 `card.nbtca.space`，学校查询直接访问学校系统，各登录会话相互隔离。
+
+2026-11-30 对照了 Android MD3 的 `main` 提交 `3f78896`，并据此移植了 Card 的票夹、领券与页面导航。[Card 实现与验证](docs/DEVELOPMENT.md#card) · [其余对照记录](docs/DEVELOPMENT.md#android-参考项目)
 
 ---
 
@@ -79,9 +88,7 @@ open nbtca.xcodeproj
 
 选择 `nbtca` scheme 和目标设备，点击 **Run**。
 
-默认连接 `https://bff.nbtca.space/api/v1`，无需在本机启动后端。需要调试其他 BFF 时，可在 **个人中心 → 后端服务器** 修改地址。真机连接本机服务时请使用电脑的局域网地址。
-
-Debug 支持 HTTP 调试，Release 自定义地址需使用 HTTPS。后端服务源码与部署说明见 [nbtca/nbtca-app](https://github.com/nbtca/nbtca-app)。
+公开内容直接请求协会官网及日历、状态服务，无需配置或运行 BFF。原“后端服务器”设置及旧版 BFF 预检入口已移除。真机首次访问学校内网时，需允许本地网络访问。
 
 ### 3. 编译检查
 
@@ -99,7 +106,7 @@ xcodebuild -jobs 2 -project nbtca.xcodeproj -scheme nbtca \
 python3 Scripts/test-academic.py
 ```
 
-脚本在临时目录运行协议与回归测试，覆盖教务与寝室解析、登录导航、课表周次与缓存、日历差异、维修接口、资讯缓存、草稿和图片处理。测试使用虚构数据与模拟响应，无需学校账号或模拟器。
+脚本在临时目录运行协议与回归测试，覆盖 RSS / ICS / 状态数据、Card DOM 解析与图片处理、教务及寝室解析、课表与成绩缓存、日历差异、维修接口和草稿。Card DOM 测试使用无窗口的本机 WebKit；所有个人数据均为虚构数据，无需学校账号或模拟器。
 
 文章渲染测试另见 [开发说明](docs/DEVELOPMENT.md#文章阅读)。真实学校登录、网络切换、维修业务及系统日历写入仍需在设备上联调。
 
@@ -111,7 +118,8 @@ python3 Scripts/test-academic.py
 nbtca/
 ├── Core/                 # 网络、认证、模型、草稿与通用组件
 ├── Features/             # 资讯、维修、工具与个人中心
-│   └── Academic/         # 学校登录、课表、考试、成绩与寝室查询
+│   ├── Academic/         # 学校登录、课表、考试、成绩与寝室查询
+│   └── Card/             # 社员卡、活动券、授权与图片编辑
 ├── Resources/            # 文章阅读资源、已核对校历与第三方声明
 └── Assets.xcassets/      # 图标与颜色资源
 nbtcaTests/               # 协议与回归测试
@@ -122,7 +130,7 @@ docs/DEVELOPMENT.md        # 接口、缓存、认证与验证细节
 
 ## 🔗 相关项目
 
-- [nbtca/nbtca-app](https://github.com/nbtca/nbtca-app)：Android 客户端与 Go BFF
+- Android 功能与交互参考 [nbtca/nbtca-app-with-md3](https://github.com/nbtca/nbtca-app-with-md3)
 - [nbtca/Prompt](https://github.com/nbtca/Prompt)：学校查询实现参考
 - [nbtca/nbtcal](https://github.com/nbtca/nbtcal)：校历与课表协议参考
 - [NBTCA 官方网站](https://nbtca.space)

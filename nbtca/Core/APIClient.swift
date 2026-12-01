@@ -4,7 +4,6 @@ import Foundation
 final class APIClient {
     static let shared = APIClient()
     static let saturday = "https://api.nbtca.space/v2"
-    private let settings = AppSettings.shared
     private let transport: URLSession
     private let baseURLOverride: String?
     private let tokenProvider: (() async throws -> String)?
@@ -33,25 +32,20 @@ final class APIClient {
             return json
         } catch let error as URLError {
             if error.code == .cancelled { throw CancellationError() }
-            throw APIError(message: error.code == .appTransportSecurityRequiresSecureConnection ? "此地址不允许明文连接，请使用 HTTPS 后端" : "无法连接服务器，请检查网络和后端地址后重试")
+            throw APIError(message: error.code == .appTransportSecurityRequiresSecureConnection ? "此地址不允许明文连接，请使用 HTTPS" : "无法连接服务器，请检查网络后重试")
         }
-    }
-    static func unwrap(_ value: Any) throws -> Any {
-        guard let body = value as? JSONObject, let code = body["code"] as? Int else { return value }
-        guard code == 0 else { throw APIError(message: body.string("message", default: "服务返回错误")) }
-        return body["data"] ?? NSNull()
     }
     func request(_ path: String, method: String = "GET", body: JSONObject? = nil, saturday: Bool = false,
                  authorized: Bool = false, query: [URLQueryItem] = []) async throws -> Any {
-        let base = saturday ? Self.saturday : (baseURLOverride ?? settings.baseURL)
-        guard !base.isEmpty, var url = URLComponents(string: base + path), url.host != nil else { throw APIError(message: "请在个人中心配置后端服务器地址") }
+        let base = saturday ? Self.saturday : (baseURLOverride ?? Self.saturday)
+        guard !base.isEmpty, var url = URLComponents(string: base + path), url.host != nil else { throw APIError(message: "API 地址无效") }
         if !query.isEmpty { url.queryItems = query }
         guard let target = url.url else { throw APIError(message: "API 地址无效") }
         var request = URLRequest(url: target); request.httpMethod = method
         if authorized { request.setValue("Bearer \(try await accessToken())", forHTTPHeaderField: "Authorization") }
         if let body { request.httpBody = try JSONSerialization.data(withJSONObject: body); request.setValue("application/json", forHTTPHeaderField: "Content-Type") }
         let result = try await Self.send(request, using: transport)
-        return try saturday ? result : Self.unwrap(result)
+        return result
     }
     func object(_ path: String, method: String = "GET", body: JSONObject? = nil, saturday: Bool = false, authorized: Bool = false) async throws -> JSONObject {
         let data = try await request(path, method: method, body: body, saturday: saturday, authorized: authorized)
@@ -59,13 +53,9 @@ final class APIClient {
         return object
     }
     static func segment(_ string: String) -> String { string.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "" }
-    func feed() async throws -> NewsFeed { NewsFeed(try await object("/newsroom/feed")) }
-    func article(_ id: String) async throws -> NewsArticle { NewsArticle(try await object("/newsroom/articles/" + Self.segment(id))) }
-    func calendar() async throws -> AssociationCalendar { AssociationCalendar(try await object("/tools/association-calendar")) }
-    func status() async throws -> ServiceStatus { ServiceStatus(try await object("/tools/infrastructure")) }
-    func diagnose(model: String, problem: String) async throws -> Diagnosis {
-        Diagnosis(try await object("/repair/diagnose", method: "POST", body: ["device_type": model, "description": problem]))
-    }
+    func feed() async throws -> NewsFeed { NewsFeed(try await PublicContent.shared.feed()) }
+    func calendar(force: Bool = false) async throws -> AssociationCalendar { AssociationCalendar(try await PublicContent.shared.calendar(force: force)) }
+    func status(force: Bool = false) async throws -> ServiceStatus { ServiceStatus(try await PublicContent.shared.status(force: force)) }
     func tickets(queue: Bool = false, offset: Int = 0) async throws -> [RepairTicket] {
         guard auth.isLoggedIn else { return [] }
         guard !queue || auth.isStaff else { throw APIError(message: "无权访问维修队列", status: 403) }

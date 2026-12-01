@@ -81,7 +81,8 @@ final class AcademicStoreTests: XCTestCase {
         await store.activate(.campus); await store.reload()
         XCTAssertTrue(store.hasLoadedCurrentQuery)
         store.clearSensitiveRecords()
-        XCTAssertTrue(store.exams.isEmpty)
+        XCTAssertEqual(store.exams.count, 1) // Parsed offline snapshot remains available.
+        XCTAssertTrue(store.hasSavedCurrentQuery)
         XCTAssertFalse(store.hasLoadedCurrentQuery)
         store.resume()
         await store.activate(.campus)
@@ -122,7 +123,7 @@ final class AcademicStoreTests: XCTestCase {
         await store.reload()
         XCTAssertEqual(session.recordQueries.last, "grades:2026-3")
         XCTAssertEqual(store.grades.first?.grade, "90")
-        XCTAssertTrue(store.exams.isEmpty)
+        XCTAssertEqual(store.exams.count, 1) // Exam and grade snapshots are independent.
         XCTAssertTrue(store.hasLoadedCurrentQuery)
     }
     func testOldSemesterResponseCannotCompleteNewSemesterBeforeItsTaskStarts() async throws {

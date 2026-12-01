@@ -5,27 +5,10 @@ import CryptoKit
 @MainActor @Observable
 final class AppSettings {
     static let shared = AppSettings()
-    // Keep in sync with the Android release workflow's NBTCA_API_BASE_URL.
-    static let defaultBaseURL = "https://bff.nbtca.space/api/v1"
     var theme: String { didSet { UserDefaults.standard.set(theme, forKey: "settings.theme") } }
-    var baseURL: String { didSet { UserDefaults.standard.set(baseURL, forKey: "settings.apiBaseURL") } }
     var colorScheme: ColorScheme? { theme == "light" ? .light : theme == "dark" ? .dark : nil }
     private init() {
         theme = UserDefaults.standard.string(forKey: "settings.theme") ?? "system"
-        baseURL = UserDefaults.standard.string(forKey: "settings.apiBaseURL") ?? (Bundle.main.object(forInfoDictionaryKey: "NBTCAAPIBaseURL") as? String) ?? Self.defaultBaseURL
-    }
-    static func normalizeURL(_ value: String) throws -> String {
-        var value = value.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !value.isEmpty else { throw APIError(message: "请输入后端 API 地址") }
-        if !value.contains("://") { value = "https://" + value }
-        guard let url = URL(string: value), ["https", "http"].contains(url.scheme),
-              url.host?.isEmpty == false, url.user == nil, url.password == nil,
-              url.query == nil, url.fragment == nil else { throw APIError(message: "请输入完整的 HTTP 或 HTTPS API 地址") }
-        #if !DEBUG
-        guard url.scheme == "https" else { throw APIError(message: "正式版请使用 HTTPS 后端地址") }
-        #endif
-        while value.hasSuffix("/") { value.removeLast() }
-        return value
     }
 }
 

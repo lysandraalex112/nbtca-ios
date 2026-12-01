@@ -23,6 +23,7 @@ final class AcademicStore {
     var selectedTermID = "" {
         didSet {
             restoreCachedTimetable()
+            restoreCachedRecords()
             if selectedTermID != oldValue { showCurrentWeek() }
             do { try cache.select(selectedTermID) }
             catch { cacheNotice = "课表选择未能保存：" + error.localizedDescription }
@@ -45,6 +46,21 @@ final class AcademicStore {
     private let cache: TimetableCache
     var hasSavedTimetables: Bool { !cache.entries.isEmpty }
     var savedAt: Date? { cache.saved(for: selectedTermID)?.savedAt }
+    var hasSavedRecords: Bool { !cache.terms.isEmpty }
+    var hasSavedCurrentQuery: Bool {
+        switch kind {
+        case .timetable: timetable != nil
+        case .exams: cache.savedRecords(for: selectedTermID)?.exams != nil
+        case .grades: cache.savedRecords(for: selectedTermID)?.grades != nil
+        }
+    }
+    var savedQueryAt: Date? {
+        switch kind {
+        case .timetable: savedAt
+        case .exams: cache.savedRecords(for: selectedTermID)?.examsSavedAt
+        case .grades: cache.savedRecords(for: selectedTermID)?.gradesSavedAt
+        }
+    }
     private var sessions: [CampusRoute: CampusWebSession] = [:]
     private var providedSessions: [CampusRoute: any AcademicQuerySession] = [:]
     private let sessionProvider: ((CampusRoute) -> any AcademicQuerySession)?
@@ -62,10 +78,11 @@ final class AcademicStore {
         let cache = cache ?? .shared
         self.cache = cache
         self.sessionProvider = sessionProvider
-        terms = cache.entries.map(\.term)
+        terms = cache.terms
         selectedTermID = cache.selectedTermID
         cacheNotice = cache.error
         restoreCachedTimetable()
+        restoreCachedRecords()
         showCurrentWeek()
         CampusSchoolSession.shared.register(self)
     }
@@ -77,6 +94,10 @@ final class AcademicStore {
             saved.weekOneMonday = monday; timetable = saved
         }
         isUsingSavedTimetable = timetable != nil
+    }
+    private func restoreCachedRecords() {
+        exams = cache.savedRecords(for: selectedTermID)?.exams ?? []
+        grades = cache.savedRecords(for: selectedTermID)?.grades ?? []
     }
     func session(for route: CampusRoute) -> CampusWebSession {
         if let session = sessions[route] { return session }
@@ -91,7 +112,7 @@ final class AcademicStore {
         if sessionProvider != nil { return CampusRoute.allCases.contains { querySession(for: $0).hasCredentials } }
         return CampusRoute.allCases.contains { CampusSchoolSession.shared.hasCredentials(for: $0) }
     }
-    private func clearRecords() { restoreCachedTimetable(); exams = []; grades = []; completedQueryKey = nil }
+    private func clearRecords() { restoreCachedTimetable(); restoreCachedRecords(); completedQueryKey = nil }
     func resume() { suspended = false }
     func showCurrentWeek(at date: Date = Date()) {
         guard let timetable else { return }
@@ -163,10 +184,14 @@ final class AcademicStore {
                 let rows = try await session.query { try await $0.records(.exams, term: term) }
                 try Task.checkCancellation(); guard requestID == id, queryKey == key else { return }
                 exams = try AcademicParser.exams(rows)
+                do { try cache.saveExams(exams, term: term); cacheNotice = nil }
+                catch { cacheNotice = error.localizedDescription }
             case .grades:
                 let rows = try await session.query { try await $0.records(.grades, term: term) }
                 try Task.checkCancellation(); guard requestID == id, queryKey == key else { return }
                 grades = try AcademicParser.grades(rows)
+                do { try cache.saveGrades(grades, term: term); cacheNotice = nil }
+                catch { cacheNotice = error.localizedDescription }
             }
             completedQueryKey = key
             session.persist(); sessionNotice = session.storageNotice
