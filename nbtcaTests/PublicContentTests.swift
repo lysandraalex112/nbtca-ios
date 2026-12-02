@@ -24,16 +24,34 @@ final class PublicContentTests: XCTestCase {
             XCTAssertThrowsError(try PublicRSS.parse(invalid))
         }
     }
-    func testRSSLimitsListAndDeduplicatesIDs() throws {
-        let items = (0..<30).map { "<item><link>/posts/\($0)/</link><title>\($0)</title><pubDate>2026-09-16</pubDate></item>" }.joined()
-        let feed = NewsFeed(try PublicRSS.parse("<rss><channel>" + items + "<item><link>/posts/0/</link></item></channel></rss>"))
-        XCTAssertEqual(feed.featured.count,2); XCTAssertEqual(feed.recent.count,12)
-        XCTAssertEqual(Set(feed.all.map(\.id)).count,14)
+    func testRSSKeepsOlderArticlesAndDeduplicatesIDs() throws {
+        let items = (1...30).map { index in
+            let category = index == 1 ? "<category>归档</category>" : ""
+            return "<item><link>/posts/\(index)/</link><title>\(index)</title><pubDate>2026-09-\(String(format: "%02d", index))</pubDate>\(category)</item>"
+        }.joined()
+        let feed = NewsFeed(try PublicRSS.parse("<rss><channel>" + items + "<item><link>/posts/1/</link></item></channel></rss>"))
+        XCTAssertEqual(feed.featured.map(\.id), ["30", "29"])
+        XCTAssertEqual(feed.recent.count, 28)
+        XCTAssertEqual(feed.all.map(\.id), (1...30).reversed().map(String.init))
+        XCTAssertTrue(feed.categories.contains("归档"))
     }
     func testCoverExtractionSupportsRelativeAndInlineImagesAndRejectsUnsafeSchemes() {
         XCTAssertEqual(PublicHTML.cover("<meta content='../cover.png?x=1&amp;y=2' property='og:image'>",base:"https://nbtca.space/posts/a/"),"https://nbtca.space/posts/cover.png?x=1&y=2")
         XCTAssertEqual(PublicHTML.cover("<meta name='twitter:image' content='data:image/png;base64,AAAA'>",base:"https://nbtca.space"),"data:image/png;base64,AAAA")
         XCTAssertEqual(PublicHTML.cover("<meta property='og:image' content='javascript:alert(1)'>",base:"https://nbtca.space"),"")
+    }
+    func testBlogArchiveAssociatesCoversWithArticleIDs() throws {
+        let html = """
+        <a href='/posts/blogs/Tech/older/'><img class="small archive-cover" src='/images/older.webp?x=1&amp;y=2'></a>
+        <a href='https://nbtca.space/posts/inline'><img src="data:image/png;base64,AAAA" class='archive-cover'></a>
+        <a href='/posts/unsafe'><img class='archive-cover' src='javascript:alert(1)'></a>
+        <a href='https://example.test/posts/foreign'><img class='archive-cover' src='/images/other.webp'></a>
+        <a href='/posts/icon'><img class='avatar' src='/images/icon.webp'></a>
+        """
+        XCTAssertEqual(PublicHTML.blogCovers(html), [
+            "blogs/Tech/older": "https://nbtca.space/images/older.webp?x=1&y=2",
+            "inline": "data:image/png;base64,AAAA"
+        ])
     }
     func testICSUnfoldsEscapesLocationsAndHonorsTimeZonesAndAllDayEnd() throws {
         let text = """
@@ -111,32 +129,28 @@ final class PublicContentTests: XCTestCase {
         let after = try await repo.calendar(now:AcademicParser.dateTime("2026-11-05","08:00")!)
         XCTAssertEqual(after.objects("events").count,0)
     }
-    func testFeedLoadsRSSAndCoversWithoutBFFOrLoginAndCachesCovers() async throws {
-        let folder = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    func testFeedLoadsEveryArticleUsingOnlyRSS() async throws {
+        let (repo, folder) = repository()
         defer { try? FileManager.default.removeItem(at:folder) }
-        let config = URLSessionConfiguration.ephemeral; config.protocolClasses = [PublicURLProtocol.self]
-        let counter = CoverCounter()
-        let repo = PublicContent(transport:URLSession(configuration:config),cache:ArticleCache(directory:folder),coverFetch:{ url in
-            await counter.increment()
-            return "<meta property='og:image' content='/cover.png'>"
-        })
+        var requests: [URL?] = []
         PublicURLProtocol.handler = { request in
-            XCTAssertEqual(request.url?.absoluteString,NbtcaEndpoints.rss)
-            return (200,"application/rss+xml",Data("<rss><channel><item><title>文章</title><link>/posts/test/</link></item></channel></rss>".utf8))
+            requests.append(request.url)
+            XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
+            XCTAssertNil(request.value(forHTTPHeaderField: "Cookie"))
+            let items = (1...16).map { "<item><title>文章</title><link>/posts/test-\($0)/</link><pubDate>2026-09-\(String(format: "%02d", $0))</pubDate></item>" }.joined()
+            return (200,"application/rss+xml",Data(("<rss><channel>" + items + "</channel></rss>").utf8))
         }
         let feed = NewsFeed(try await repo.feed())
-        XCTAssertEqual(feed.all.first?.coverURL,"https://nbtca.space/cover.png")
-        _ = try await repo.feed()
-        let count = await counter.count; XCTAssertEqual(count,1)
+        XCTAssertEqual(feed.all.count, 16)
+        XCTAssertEqual(feed.all.last?.id, "test-1")
+        XCTAssertEqual(requests, [URL(string: NbtcaEndpoints.rss)])
     }
     private func repository() -> (PublicContent,URL) {
         let folder = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let config = URLSessionConfiguration.ephemeral; config.protocolClasses = [PublicURLProtocol.self]
-        return (PublicContent(transport:URLSession(configuration:config),cache:ArticleCache(directory:folder),coverFetch:{_ in nil}),folder)
+        return (PublicContent(transport:URLSession(configuration:config),cache:ArticleCache(directory:folder)),folder)
     }
 }
-
-private actor CoverCounter { var count = 0; func increment() { count += 1 } }
 
 final class PublicURLProtocol: URLProtocol, @unchecked Sendable {
     static var handler: ((URLRequest) throws -> (Int,String,Data))?

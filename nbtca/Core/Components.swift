@@ -1,4 +1,6 @@
 import SwiftUI
+import Kingfisher
+import CryptoKit
 import UIKit
 
 extension Color {
@@ -102,22 +104,59 @@ struct TicketBadge: View {
 
 struct RemoteImage: View {
     let source: String
-    var contentMode: ContentMode = .fill
+    var contentMode: SwiftUI.ContentMode = .fill
+    var useKingfisher = false
+    @Environment(\.displayScale) private var displayScale
     var body: some View {
         // Overlay content cannot enlarge the layout bounds when an image finishes loading.
         Color.clear.overlay {
             Group {
-                if source.hasPrefix("data:"), let comma = source.firstIndex(of: ","),
+                if useKingfisher {
+                    if let source = kingfisherSource {
+                        GeometryReader { geometry in
+                            if geometry.size.width > 0, geometry.size.height > 0 {
+                                KFImage(source: source)
+                                    .setProcessor(DownsamplingImageProcessor(size: geometry.size))
+                                    .scaleFactor(displayScale)
+                                    .loadDiskFileSynchronously(false)
+                                    .placeholder { placeholder }
+                                    .resizable().aspectRatio(contentMode: contentMode)
+                                    .frame(width: geometry.size.width, height: geometry.size.height)
+                                    .clipped()
+                            }
+                        }
+                    } else {
+                        placeholder
+                    }
+                } else if source.hasPrefix("data:"), let comma = source.firstIndex(of: ","),
                    let data = Data(base64Encoded: String(source[source.index(after: comma)...])), let image = UIImage(data: data) {
                     Image(uiImage: image).resizable().aspectRatio(contentMode: contentMode)
                 } else {
                     AsyncImage(url: URL(string: source)) { phase in
                         if let image = phase.image { image.resizable().aspectRatio(contentMode: contentMode) }
-                        else { ZStack { Color.brand.opacity(0.08); Image(systemName: "bolt.horizontal.circle").font(.system(size: 40, weight: .light)).foregroundStyle(Color.brand.opacity(0.5)) } }
+                        else { placeholder }
                     }
                 }
             }
         }.clipped().accessibilityHidden(true)
+    }
+
+    private var kingfisherSource: Source? {
+        if source.hasPrefix("data:image/"), let comma = source.firstIndex(of: ","), source[..<comma].hasSuffix(";base64"),
+           let data = Data(base64Encoded: String(source[source.index(after: comma)...])) {
+            return .provider(RawImageDataProvider(data: data, cacheKey: SHA256.hash(data: data).description))
+        }
+        guard let url = URL(string: source), url.scheme == "https" else { return nil }
+        return .network(KF.ImageResource(downloadURL: url))
+    }
+
+    private var placeholder: some View {
+        ZStack {
+            Color.brand.opacity(0.08)
+            Image(systemName: "bolt.horizontal.circle")
+                .font(.system(size: 40, weight: .light))
+                .foregroundStyle(Color.brand.opacity(0.5))
+        }
     }
 }
 

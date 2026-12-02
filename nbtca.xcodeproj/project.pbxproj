@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		EBB4A2F03084A00000028AB3 /* Kingfisher in Frameworks */ = {isa = PBXBuildFile; productRef = EBB4A2F23084A00000028AB3 /* Kingfisher */; };
 		EBB4A2ED3084A00000028AB3 /* LogtoClient in Frameworks */ = {isa = PBXBuildFile; productRef = EBB4A2EF3084A00000028AB3 /* LogtoClient */; };
 /* End PBXBuildFile section */
 
@@ -43,6 +44,7 @@
 			isa = PBXFrameworksBuildPhase;
 			files = (
 				EBB4A2ED3084A00000028AB3 /* LogtoClient in Frameworks */,
+				EBB4A2F03084A00000028AB3 /* Kingfisher in Frameworks */,
 			);
 		};
 		EBD490FB3084A30A00F67A92 /* Frameworks */ = {
@@ -90,6 +92,7 @@
 			name = nbtca;
 			packageProductDependencies = (
 				EBB4A2EF3084A00000028AB3 /* LogtoClient */,
+				EBB4A2F23084A00000028AB3 /* Kingfisher */,
 			);
 			productName = nbtca;
 			productReference = EBB4A2DE30849FFE00028AB3 /* nbtca.app */;
@@ -145,6 +148,7 @@
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
 				EBB4A2EE3084A00000028AB3 /* XCRemoteSwiftPackageReference "swift" */,
+				EBB4A2F13084A00000028AB3 /* XCRemoteSwiftPackageReference "Kingfisher" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = EBB4A2DF30849FFE00028AB3 /* Products */;
@@ -467,6 +471,14 @@
 /* End XCConfigurationList section */
 
 /* Begin XCRemoteSwiftPackageReference section */
+		EBB4A2F13084A00000028AB3 /* XCRemoteSwiftPackageReference "Kingfisher" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/onevcat/Kingfisher.git";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 8.17.0;
+			};
+		};
 		EBB4A2EE3084A00000028AB3 /* XCRemoteSwiftPackageReference "swift" */ = {
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/logto-io/swift.git";
@@ -478,6 +490,11 @@
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
+		EBB4A2F23084A00000028AB3 /* Kingfisher */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = EBB4A2F13084A00000028AB3 /* XCRemoteSwiftPackageReference "Kingfisher" */;
+			productName = Kingfisher;
+		};
 		EBB4A2EF3084A00000028AB3 /* LogtoClient */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = EBB4A2EE3084A00000028AB3 /* XCRemoteSwiftPackageReference "swift" */;

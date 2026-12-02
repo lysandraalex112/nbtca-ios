@@ -5,6 +5,7 @@ import FoundationXML
 
 nonisolated enum NbtcaEndpoints {
     static let rss = "https://nbtca.space/rss.xml"
+    static let blog = "https://nbtca.space/blog"
     static let events = "https://ical.nbtca.space/events.ics"
     static let status = "https://status.nbtca.space/api/status"
 }
@@ -14,13 +15,12 @@ actor PublicContent {
     static let shared = PublicContent()
     private let transport: URLSession
     private let cache: ArticleCache
-    private let coverFetch: @Sendable (String) async throws -> String?
-    init(transport: URLSession? = nil, cache: ArticleCache = .shared, coverFetch: @escaping @Sendable (String) async throws -> String? = { try await ArticlePage.fetch($0) }) {
+    init(transport: URLSession? = nil, cache: ArticleCache = .shared) {
         let config = URLSessionConfiguration.ephemeral
         config.httpCookieStorage = nil; config.urlCredentialStorage = nil
         config.timeoutIntervalForRequest = 12; config.timeoutIntervalForResource = 20
         self.transport = transport ?? URLSession(configuration: config)
-        self.cache = cache; self.coverFetch = coverFetch
+        self.cache = cache
     }
     func text(_ address: String, accept: String) async throws -> String {
         var request = URLRequest(url: URL(string: address)!)
@@ -37,41 +37,13 @@ actor PublicContent {
     }
     func feed() async throws -> JSONObject {
         let xml = try await text(NbtcaEndpoints.rss, accept: "application/rss+xml,application/xml,text/xml")
-        var feed = try PublicRSS.parse(xml)
-        var articles = (feed["featured"] as? [JSONObject] ?? []) + (feed["recent"] as? [JSONObject] ?? [])
-        let deadline = Date().addingTimeInterval(8)
-        // Bound cover enrichment to two requests at a time on modest devices.
-        for offset in stride(from: 0, to: articles.count, by: 2) {
-            guard Date() < deadline else { break }
-            let end = min(offset + 2, articles.count)
-            let pairs = articles[offset..<end].map { ($0.string("id"), $0.string("article_url")) }
-            let covers = await withTaskGroup(of: (String, String).self) { group in
-                for (id, url) in pairs {
-                    group.addTask { [self] in
-                        let key = "upstream-cover|" + url
-                        if let data = await cache.read(key), let value = try? JSONDecoder().decode(Cover.self, from: data),
-                           Date().timeIntervalSince(value.savedAt) < 30 * 86400 { return (id, value.source) }
-                        do {
-                            guard let html = try await coverFetch(url) else { return (id, "") }
-                            let cover = PublicHTML.cover(html, base: url)
-                            if let data = try? JSONEncoder().encode(Cover(source: cover, savedAt: Date())) {
-                                await cache.write(data, key: key)
-                            }
-                            return (id, cover)
-                        } catch { return (id, "") }
-                    }
-                }
-                var result: [String: String] = [:]
-                for await (id, cover) in group { result[id] = cover }
-                return result
-            }
-            try Task.checkCancellation()
-            for index in offset..<end { articles[index]["cover_url"] = covers[articles[index].string("id")] ?? "" }
-        }
-        feed["featured"] = Array(articles.prefix(2)); feed["recent"] = Array(articles.dropFirst(2))
-        return feed
+        return try PublicRSS.parse(xml)
     }
-    private struct Cover: Codable { let source: String; let savedAt: Date }
+
+    func blogCovers() async throws -> [String: String] {
+        let html = try await text(NbtcaEndpoints.blog, accept: "text/html")
+        return PublicHTML.blogCovers(html)
+    }
     private struct Snapshot: Codable { let payload: Data; let savedAt: Date }
     private func snapshot(_ address: String, accept: String, ttl: TimeInterval, force: Bool) async throws -> (String, Bool) {
         let key = "upstream|" + address
@@ -123,16 +95,42 @@ nonisolated enum PublicHTML {
     }
     static func cover(_ html: String, base: String) -> String {
         for tag in AcademicParser.matches(#"(?is)<meta\s+([^>]+)>"#, html) {
-            var fields: [String: String] = [:]
-            for pair in AcademicParser.matches(#"([\w:-]+)\s*=\s*["']([^"']*)["']"#, tag[1]) {
-                fields[pair[1].lowercased()] = AcademicParser.decodeHTML(pair[2])
-            }
-            if ["og:image", "twitter:image"].contains(fields["property"] ?? fields["name"] ?? ""), let value = fields["content"] {
-                if value.hasPrefix("data:image/") { return value }
-                if let url = URL(string: value, relativeTo: URL(string: base))?.absoluteURL, url.scheme == "https" { return url.absoluteString }
-            }
+            let fields = attributes(tag[1])
+            if ["og:image", "twitter:image"].contains(fields["property"] ?? fields["name"] ?? ""),
+               let value = fields["content"], let source = imageSource(value, base: base) { return source }
         }
         return ""
+    }
+
+    static func blogCovers(_ html: String) -> [String: String] {
+        let base = URL(string: NbtcaEndpoints.blog)!
+        var covers: [String: String] = [:]
+        for row in AcademicParser.matches(#"<a\s+([^>]+)>\s*<img\s+([^>]+)>"#, html) {
+            let image = attributes(row[2])
+            guard image["class"]?.split(whereSeparator: \.isWhitespace).contains("archive-cover") == true,
+                  let href = attributes(row[1])["href"],
+                  let url = URL(string: href, relativeTo: base)?.absoluteURL,
+                  let id = ArticlePage.id(for: url), let value = image["src"],
+                  let source = imageSource(value, base: base.absoluteString), covers[id] == nil else { continue }
+            covers[id] = source
+        }
+        return covers
+    }
+
+    private static func attributes(_ text: String) -> [String: String] {
+        var values: [String: String] = [:]
+        for pair in AcademicParser.matches(#"(?s)([\w:-]+)\s*=\s*(["'])(.*?)\2"#, text) {
+            values[pair[1].lowercased()] = AcademicParser.decodeHTML(pair[3])
+        }
+        return values
+    }
+
+    private static func imageSource(_ value: String, base: String) -> String? {
+        let value = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        if value.hasPrefix("data:image/") { return value }
+        guard !value.isEmpty, let url = URL(string: value, relativeTo: URL(string: base))?.absoluteURL,
+              url.scheme == "https", url.host != nil, url.user == nil, url.password == nil else { return nil }
+        return url.absoluteString
     }
 }
 
@@ -146,9 +144,8 @@ nonisolated enum PublicRSS {
         guard parser.parse(), delegate.channel else { throw APIError(message: "资讯数据格式不正确") }
         let rows = delegate.items.compactMap { fields -> (Date?, JSONObject)? in
             let value = fields["link"]?.first ?? fields["guid"]?.first ?? ""
-            guard let url = ArticlePage.sourceURL(URL(string: value, relativeTo: URL(string: "https://nbtca.space"))?.absoluteString ?? "") else { return nil }
-            let id = String(url.path.dropFirst("/posts/".count)).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-            guard !id.isEmpty else { return nil }
+            guard let url = URL(string: value, relativeTo: URL(string: "https://nbtca.space"))?.absoluteURL,
+                  let id = ArticlePage.id(for: url) else { return nil }
             let dateString = fields["pubDate"]?.first ?? ""
             let date = date(dateString)
             let tags = (fields["category"] ?? []).map { PublicHTML.text($0) }.filter { !$0.isEmpty }
@@ -158,7 +155,7 @@ nonisolated enum PublicRSS {
                 "author": author, "summary": PublicHTML.text(fields["description"]?.first ?? ""), "tags": tags, "article_url": url.absoluteString])
         }.sorted { ($0.0 ?? .distantPast) > ($1.0 ?? .distantPast) }
         var seen = Set<String>()
-        let articles = rows.map(\.1).filter { seen.insert($0.string("id")).inserted }.prefix(14)
+        let articles = rows.map(\.1).filter { seen.insert($0.string("id")).inserted }
         return ["featured": Array(articles.prefix(2)), "recent": Array(articles.dropFirst(2))]
     }
     static func date(_ text: String) -> Date? {

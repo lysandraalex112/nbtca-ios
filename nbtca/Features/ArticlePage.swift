@@ -7,6 +7,12 @@ nonisolated enum ArticlePage {
               url.port == nil || url.port == 443 else { return nil }
         return url
     }
+
+    static func id(for url: URL) -> String? {
+        guard let source = sourceURL(url.absoluteString) else { return nil }
+        let id = String(source.path.dropFirst("/posts/".count)).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        return id.isEmpty ? nil : id
+    }
     /// Public article requests never share the school or NBTCA login containers.
     static func fetch(_ value: String, transport: URLSession? = nil) async throws -> String? {
         guard let url = sourceURL(value) else { return nil }
