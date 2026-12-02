@@ -100,7 +100,7 @@ python3 Scripts/test-academic.py
 
 - 功能对照 Android MD3 `3f78896` 和 Card 网站 `a00dfe5`。固定在顶部的三个分区分别打开 `/me`、`/e` 和 `/members`。社员可编辑自己的卡片，已登录访客可查看待入场券、票根以及空票夹提示。从票夹或活动列表进入详情，返回时回到原分区。
 - 活动列表分别解析近期、往期和各自的日期与场地。领券按页面实际表单收集姓名、学号、班级和手机号，支持无需填写资料的活动。提交时带上表单隐藏值，遇到未支持的字段可打开官方活动页。服务端的字段错误直接显示，同活动的 `303 ?issued` 回跳经 GET 确认签发状态后才提示成功。
-- Card 使用独立的持久 WKWebsiteDataStore 完成网站授权；Card Cookie 另存设备专用钥匙串，保留原始域、路径和到期时间，临时会话本地最长保留 7 天。不读取登录密码，不复用学校或维修 Token。
+- Card 与 NBTCA 账号登录页共用同一个持久 WKWebsiteDataStore，复用 Logto 网页会话。点击登录后由 Cloudflare Access 签发 Card Cookie，另存设备专用钥匙串，保留原始域、路径和到期时间，临时会话本地最长保留 7 天。退出 NBTCA 账号时同时退出 Card 并清除共享网页会话。
 - 原生请求仅发送符合 Card 域和路径的 Cookie，逐跳验证站内重定向，拒绝将 Cookie 带到授权域或外部地址。HTML 在本机空白、隔离的 WebKit 中由 DOMParser 解析，使用网站现有的卡面和活动节点，不执行原网页脚本。
 - 社员墙为双列，活动卡片按窗口宽度排列；卡片支持正反面、触摸光泽，使用 Android 原有品牌图、Bebas Neue 字体和活动券视频。字体 OFL 随资源保留，视频在后台和离开页面时暂停并释放。
 - 卡面字段和主色调实时预览，优先采用网站表单的色板。照片先在后台修正方向并下采样，裁切为 5:7，支持缩放、拖动与 90 度旋转。资料修改后先检查网站保存回执，再上传待处理的图片。每张图片的 full / thumb 通过 PUT `/api/me/media?kind=background|portrait` 上传，合计最多 4 MiB；重试会跳过已确认保存的步骤。
@@ -128,9 +128,15 @@ python3 Scripts/test-academic.py
 
 ## 登录与权限
 
-沿用 Android 版的 Logto endpoint、公开客户端 ID、scope 和已注册回调 `https://nbtca.space/callback`。使用隔离的 WKWebView 完成 Authorization Code + PKCE，通过严格匹配回调地址及 state 获取授权码，在本机经 HTTPS 换取凭证。凭证保存在设备钥匙串，不写入 UserDefaults 或日志。
+沿用 Android 版的 Logto endpoint、公开客户端 ID、scope 和已注册回调 `https://nbtca.space/callback`。使用与 Card 共用网页会话的 WKWebView 完成 Authorization Code + PKCE，通过严格匹配回调地址及 state 获取授权码，在本机经 HTTPS 换取凭证。凭证保存在设备钥匙串，不写入 UserDefaults 或日志。
 
 身份通过 `/oidc/me` 验证，Saturday `/member` 补充维修角色。界面视角只能降到账号拥有的权限，最终操作由 Saturday 服务端授权。iOS 版要求成功验证身份，不使用未验证 JWT 的本地解码内容作为登录身份。
+
+### 系统浏览器登录与 GitHub 通行密钥
+
+系统登录使用 Logto Swift SDK 2.x 和 iOS 的 `ASWebAuthenticationSession`。Logto Native 应用的 **Redirect URIs** 同时登记 `space.nbtca.ios://callback` 和 App 内登录使用的 HTTPS 回调。Debug 和 Release 均默认启用系统登录。点「登录 / 注册」会直接打开系统认证窗口，可在 GitHub 页面使用通行密钥。取消后可重试或改用 App 内登录。
+
+系统浏览器和 App 内的 Card 网页使用各自的会话。通过系统浏览器登录后，Card 仍走 Cloudflare Access，需要在 App 内单独授权。需要复用 Card 网页会话时可从登录弹窗改用 App 内登录。回调尚未登记的构建环境可设置 `NBTCA_ENABLE_SYSTEM_LOGIN=NO`。
 
 ## 验证
 

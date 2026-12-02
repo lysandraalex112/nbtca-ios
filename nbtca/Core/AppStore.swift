@@ -1,6 +1,9 @@
 import SwiftUI
 import Security
 import CryptoKit
+import WebKit
+import LogtoClient
+import AuthenticationServices
 
 @MainActor @Observable
 final class AppSettings {
@@ -50,6 +53,11 @@ enum Logto {
     static let endpoint = "https://auth.app.nbtca.space"
     static let clientID = "a3tt7oyxeounfiqqugiah"
     static let redirectURI = "https://nbtca.space/callback"
+    static let browserRedirectURI = "space.nbtca.ios://callback"
+    static let browserSignInEnabled = Bundle.main.object(forInfoDictionaryKey: "NBTCAEnableSystemLogin") as? String == "YES"
+    static let scopes = ["openid", "profile", "email", "offline_access", "roles", "custom_data"]
+    // Keep the existing Card store so both login pages reuse Logto's browser session.
+    static let websiteDataStore = WKWebsiteDataStore(forIdentifier: UUID(uuidString: "94308362-EBB0-45AE-B2E9-00D85EC8D0F4")!)
     static func random() throws -> String {
         var bytes = [UInt8](repeating: 0, count: 48)
         guard SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes) == errSecSuccess else { throw APIError(message: "无法生成安全登录参数，请重试") }
@@ -59,7 +67,7 @@ enum Logto {
     static func authorizeURL(verifier: String, state: String) -> URL {
         var parts = URLComponents(string: endpoint + "/oidc/auth")!
         parts.queryItems = ["client_id": clientID, "redirect_uri": redirectURI, "response_type": "code",
-                            "scope": "openid profile email offline_access roles custom_data",
+                            "scope": scopes.joined(separator: " "),
                             "code_challenge": base64URL(Data(SHA256.hash(data: Data(verifier.utf8)))),
                             "code_challenge_method": "S256", "state": state].map { URLQueryItem(name: $0.key, value: $0.value) }
         return parts.url!
@@ -108,7 +116,7 @@ final class AuthStore {
             guard currentRevision == revision, var updated = session else { return }
             updated.profile = profile; try SessionKeychain.save(updated); session = updated
         } catch let error as APIError where error.status == 401 || error.status == 403 {
-            if currentRevision == revision { logout(); notice = "登录已过期，请重新登录" }
+            if currentRevision == revision { clearSession(); notice = "登录已过期，请重新登录" }
         } catch { /* 网络不可用时保留已存储身份，下次请求仍校验凭证。 */ }
     }
     private func fetchProfile(_ token: String) async throws -> UserProfile {
@@ -121,22 +129,56 @@ final class AuthStore {
         return try UserProfile(info: info, member: member)
     }
     func login(code: String, verifier: String) async throws {
+        guard !busy else { throw APIError(message: "已有登录正在进行") }
         revision += 1; let currentRevision = revision
         busy = true; defer { if currentRevision == revision { busy = false } }
         let tokens = try await Logto.token(["grant_type": "authorization_code", "code": code, "code_verifier": verifier, "redirect_uri": Logto.redirectURI])
-        let token = tokens.string("access_token")
+        try await finishLogin(token: tokens.string("access_token"), refreshToken: tokens["refresh_token"] as? String,
+                              expires: Date().addingTimeInterval(tokens["expires_in"] as? Double ?? 3600),
+                              preservingLogto: true, revision: currentRevision)
+    }
+    func loginInBrowser() async throws {
+        guard Logto.browserSignInEnabled else { throw APIError(message: "尚未启用系统浏览器登录") }
+        guard !busy else { throw APIError(message: "已有登录正在进行") }
+        revision += 1; let currentRevision = revision
+        busy = true; defer { if currentRevision == revision { busy = false } }
+        let config = try LogtoConfig(endpoint: Logto.endpoint, appId: Logto.clientID, scopes: Logto.scopes,
+                                     usingPersistStorage: false)
+        let client = LogtoClient(useConfig: config)
+        do {
+            try await client.signInWithBrowser(redirectUri: Logto.browserRedirectURI)
+        } catch let error as LogtoClientErrors.SignIn
+            where (error.innerError as? ASWebAuthenticationSessionError)?.code == .canceledLogin {
+            throw CancellationError()
+        }
+        let token = try await client.getAccessToken(for: nil)
+        guard let refreshToken = client.refreshToken, !refreshToken.isEmpty else {
+            throw APIError(message: "登录服务未返回续期凭证")
+        }
+        // The SDK exposes the access token without its expiry. Refresh on the first API use.
+        try await finishLogin(token: token, refreshToken: refreshToken, expires: Date(),
+                              preservingLogto: false, revision: currentRevision)
+    }
+    private func finishLogin(token: String, refreshToken: String?, expires: Date,
+                             preservingLogto: Bool, revision currentRevision: Int) async throws {
+        try Task.checkCancellation()
+        guard currentRevision == revision else { throw CancellationError() }
         guard !token.isEmpty else { throw APIError(message: "登录服务未返回访问凭证") }
         let profile = try await fetchProfile(token)
+        try Task.checkCancellation()
         guard currentRevision == revision else { throw CancellationError() }
-        let newSession = StoredSession(accessToken: token, refreshToken: tokens["refresh_token"] as? String,
-                                       expires: Date().addingTimeInterval(tokens["expires_in"] as? Double ?? 3600), profile: profile)
+        // Access may still have a session from an account used before this sign-in.
+        await CardClient.shared.logout(preservingLogto: preservingLogto)
+        try Task.checkCancellation()
+        guard currentRevision == revision else { throw CancellationError() }
+        let newSession = StoredSession(accessToken: token, refreshToken: refreshToken, expires: expires, profile: profile)
         try SessionKeychain.save(newSession); session = newSession; viewRole = "auto"; notice = nil
     }
     func validToken() async throws -> String {
         guard let session else { throw APIError(message: "请先登录 NBTCA 账号", status: 401) }
         if session.expires.timeIntervalSinceNow > 60 { return session.accessToken }
         if let refreshTask { return try await refreshTask.value }
-        guard let refresh = session.refreshToken else { logout(); throw APIError(message: "登录已过期，请重新登录", status: 401) }
+        guard let refresh = session.refreshToken else { clearSession(); throw APIError(message: "登录已过期，请重新登录", status: 401) }
         let currentRevision = revision
         let task = Task<String, Error> { @MainActor in
             do {
@@ -149,7 +191,7 @@ final class AuthStore {
                 try SessionKeychain.save(updated); self.session = updated
                 return token
             } catch let error as APIError where error.status == 400 || error.status == 401 {
-                if currentRevision == self.revision { self.logout() }
+                if currentRevision == self.revision { self.clearSession() }
                 throw error
             }
         }
@@ -157,7 +199,11 @@ final class AuthStore {
         defer { if currentRevision == revision { refreshTask = nil } }
         return try await task.value
     }
-    func logout() {
+    func logout() async {
+        clearSession()
+        await CardClient.shared.logout()
+    }
+    private func clearSession() {
         revision += 1; refreshTask?.cancel(); refreshTask = nil
         session = nil; viewRole = "auto"; busy = false; SessionKeychain.clear()
         do { try FormDraftStore.shared.clear() }

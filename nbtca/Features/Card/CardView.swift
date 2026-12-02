@@ -118,7 +118,10 @@ private struct CardRouteContent: View {
             Button("退出登录", role: .destructive) {
                 loggingOut = true
                 clearDisplay()
-                Task { await CardClient.shared.logout(); loggingOut = false }
+                Task {
+                    await CardClient.shared.logout(preservingLogto: AuthStore.shared.isLoggedIn)
+                    loggingOut = false
+                }
             }
         }
         .onAppear { visible = true }

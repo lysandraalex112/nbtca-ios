@@ -55,6 +55,7 @@ private struct CardAuthorizationBrowser: UIViewRepresentable {
         guard context.coordinator.reload != reload else { return }
         context.coordinator.reload = reload; context.coordinator.finished = false
         Task { @MainActor in
+            await CardClient.shared.waitForLogout()
             await CardClient.shared.restore()
             guard context.coordinator.active, context.coordinator.reload == reload else { return }
             browser.load(URLRequest(url: CardRoute.url("/login?next=%2Fe")!))

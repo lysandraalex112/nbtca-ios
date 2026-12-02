@@ -15,6 +15,27 @@ final class CardRequestTests: XCTestCase {
         return CardClient(dataStore: store, mediaDirectory: directory, requestData: requestData)
     }
 
+    func testCardLogoutPreservesLogtoUntilAccountLogout() async throws {
+        let client = try await client { _ in throw URLError(.unsupportedURL) }
+        let store = client.dataStore.httpCookieStore
+        let logtoCookie = try XCTUnwrap(HTTPCookie(properties: [
+            .name: "_session", .value: "fixture-logto", .domain: "auth.app.nbtca.space", .path: "/", .secure: "TRUE"
+        ]))
+        let accessCookie = try XCTUnwrap(HTTPCookie(properties: [
+            .name: "CF_Authorization", .value: "fixture-access", .domain: "test.cloudflareaccess.com", .path: "/", .secure: "TRUE"
+        ]))
+        await store.setCookie(logtoCookie)
+        await store.setCookie(accessCookie)
+
+        await client.logout(preservingLogto: true)
+        let cookiesAfterCardLogout = await store.allCookies()
+        XCTAssertEqual(cookiesAfterCardLogout.map(\.name), [logtoCookie.name])
+
+        await client.logout()
+        let cookiesAfterAccountLogout = await store.allCookies()
+        XCTAssertTrue(cookiesAfterAccountLogout.isEmpty)
+    }
+
     func testClaimFollowsReceiptAndRefreshesAccountLists() async throws {
         let nav = "<nav><a class='brand'>Card</a><a class='me'>我</a></nav>"
         let list = nav + "<main><h1>活动</h1><ul></ul></main>"
@@ -48,6 +69,10 @@ final class CardRequestTests: XCTestCase {
             return (Data(html.utf8), response)
         }
 
+        let logtoCookie = try XCTUnwrap(HTTPCookie(properties: [
+            .name: "_session", .value: "fixture-logto", .domain: "auth.app.nbtca.space", .path: "/", .secure: "TRUE"
+        ]))
+        await client.dataStore.httpCookieStore.setCookie(logtoCookie)
         _ = try await client.page("/e")
         _ = try await client.page("/e")
         let page = try await client.claim("/e/fixture", fields: ["name": "A+B", "student_id": "0001"])

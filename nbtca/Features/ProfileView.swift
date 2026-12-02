@@ -53,7 +53,11 @@ struct ProfileView: View {
             }
         }.readableContent().navigationTitle("个人中心")
             .sheet(isPresented: $showLogin) { LoginView() }
-            .confirmationDialog("退出当前 NBTCA 账号？", isPresented: $showLogout, titleVisibility: .visible) { Button("退出登录", role: .destructive) { auth.logout() } }
+            .confirmationDialog("退出当前 NBTCA 账号？", isPresented: $showLogout, titleVisibility: .visible) {
+                Button("退出登录", role: .destructive) { Task { await auth.logout() } }
+            } message: {
+                Text("Card 也会退出登录。")
+            }
     }
 }
 
@@ -85,6 +89,7 @@ private struct AboutView: View {
 
 struct LoginView: View {
     @Environment(\.dismiss) private var dismiss
+    @State private var useBrowser = Logto.browserSignInEnabled
     @State private var attempt: LoginAttempt?
     @State private var error: String?
     @State private var exchanging = false
@@ -92,6 +97,7 @@ struct LoginView: View {
         NavigationStack {
             Group {
                 if exchanging { ProgressView("正在验证身份…") }
+                else if useBrowser { browserOptions }
                 else if let error { LoadFailure(message: error) { begin() } }
                 else if let attempt {
                     LoginWebView(url: Logto.authorizeURL(verifier: attempt.verifier, state: attempt.state), callback: { url in
@@ -102,8 +108,42 @@ struct LoginView: View {
                 .navigationTitle("NBTCA 账号").navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button("关闭") { dismiss() }.disabled(exchanging) } }
                 .interactiveDismissDisabled(exchanging)
-                .onAppear { if attempt == nil { begin() } }
+                .task {
+                    if useBrowser { await signInInBrowser() }
+                    else if attempt == nil { begin() }
+                }
         }.presentationSizing(.page)
+    }
+    private var browserOptions: some View {
+        ContentUnavailableView {
+            Label("系统浏览器登录", systemImage: "person.badge.key")
+        } description: {
+            Text(error ?? "支持 GitHub 通行密钥。使用此方式登录后，需要在 Card 内单独授权。")
+        } actions: {
+            Button(error == nil ? "打开系统登录" : "重试系统登录") {
+                Task { await signInInBrowser() }
+            }.buttonStyle(.borderedProminent)
+            Button("改用 App 内登录") {
+                useBrowser = false
+                begin()
+            }
+        }
+    }
+    private func signInInBrowser() async {
+        guard !exchanging else { return }
+        error = nil
+        exchanging = true
+        defer { exchanging = false }
+        do {
+            try await AuthStore.shared.loginInBrowser()
+            dismiss()
+        } catch is CancellationError {
+            return
+        } catch let failure as APIError {
+            error = failure.localizedDescription
+        } catch {
+            self.error = "系统登录未完成，请重试。"
+        }
     }
     private func begin() {
         do { attempt = try LoginAttempt(); error = nil }
@@ -137,20 +177,33 @@ private struct LoginWebView: UIViewRepresentable {
     let failure: (String) -> Void
     func makeCoordinator() -> Coordinator { Coordinator(callback: callback, failure: failure) }
     func makeUIView(context: Context) -> WKWebView {
-        let configuration = WKWebViewConfiguration(); configuration.websiteDataStore = .nonPersistent()
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = Logto.websiteDataStore
         let view = WKWebView(frame: .zero, configuration: configuration)
-        view.navigationDelegate = context.coordinator; context.coordinator.lastURL = url; view.load(URLRequest(url: url))
+        view.navigationDelegate = context.coordinator
         return view
     }
     func updateUIView(_ view: WKWebView, context: Context) {
-        if context.coordinator.lastURL != url {
-            context.coordinator.lastURL = url; view.load(URLRequest(url: url))
+        let coordinator = context.coordinator
+        guard coordinator.lastURL != url else { return }
+        coordinator.lastURL = url
+        coordinator.loadTask?.cancel()
+        coordinator.loadTask = Task { @MainActor in
+            await CardClient.shared.waitForLogout()
+            guard !Task.isCancelled else { return }
+            view.load(URLRequest(url: url))
         }
+    }
+    static func dismantleUIView(_ view: WKWebView, coordinator: Coordinator) {
+        coordinator.loadTask?.cancel()
+        view.navigationDelegate = nil
+        view.stopLoading()
     }
     final class Coordinator: NSObject, WKNavigationDelegate {
         let callback: (URL) -> Void
         let failure: (String) -> Void
         var lastURL: URL?
+        var loadTask: Task<Void, Never>?
         init(callback: @escaping (URL) -> Void, failure: @escaping (String) -> Void) { self.callback = callback; self.failure = failure }
         func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
             if let url = action.request.url, url.scheme == "https", url.host == "nbtca.space", url.path == "/callback" {

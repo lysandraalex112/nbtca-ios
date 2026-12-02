@@ -1,0 +1,33 @@
+{
+  "originHash" : "201662dd7536cfd4709dbebdc967328c4627b7db93632c543dc1ecdb8af2f835",
+  "pins" : [
+    {
+      "identity" : "joseswift",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/airsidemobile/JOSESwift.git",
+      "state" : {
+        "revision" : "c2664a902e75c0426a1d43132bd4babc6fd173d3",
+        "version" : "3.0.0"
+      }
+    },
+    {
+      "identity" : "keychainaccess",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/kishikawakatsumi/KeychainAccess.git",
+      "state" : {
+        "revision" : "84e546727d66f1adc5439debad16270d0fdd04e7",
+        "version" : "4.2.2"
+      }
+    },
+    {
+      "identity" : "swift",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/logto-io/swift.git",
+      "state" : {
+        "revision" : "cce994325e7b898356cb66e96eae5790b7145ade",
+        "version" : "2.0.0"
+      }
+    }
+  ],
+  "version" : 3
+}

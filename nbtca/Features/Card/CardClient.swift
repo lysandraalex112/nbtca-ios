@@ -102,7 +102,7 @@ final class CardClient {
         config.httpCookieStorage = nil; config.urlCredentialStorage = nil; config.urlCache = nil
         config.timeoutIntervalForRequest = 20; config.timeoutIntervalForResource = 45
         let transport = URLSession(configuration: config, delegate: CardRedirectPolicy(), delegateQueue: nil)
-        self.init(dataStore: WKWebsiteDataStore(forIdentifier: UUID(uuidString: "94308362-EBB0-45AE-B2E9-00D85EC8D0F4")!),
+        self.init(dataStore: Logto.websiteDataStore,
                   mediaDirectory: URL.cachesDirectory.appendingPathComponent("CardMedia"),
                   requestData: { try await transport.data(for: $0) })
     }
@@ -122,6 +122,11 @@ final class CardClient {
         restoreTask = task
         await task.value
     }
+
+    func waitForLogout() async {
+        while let logoutTask { await logoutTask.value }
+    }
+
     private func restoreCookies(epoch: UUID) async {
         var query = Self.keychainQuery; query[kSecReturnData as String] = true; query[kSecMatchLimit as String] = kSecMatchLimitOne
         var result: CFTypeRef?
@@ -164,19 +169,32 @@ final class CardClient {
             guard SecItemAdd(query as CFDictionary, nil) == errSecSuccess else { throw CardError.message("无法保存登录凭证") }
         } else if status != errSecSuccess { throw CardError.message("无法保存登录凭证") }
     }
-    func logout() async {
-        if let logoutTask { await logoutTask.value; return }
+    func logout(preservingLogto: Bool = false) async {
+        let previousLogout = logoutTask
+        if let previousLogout, preservingLogto { await previousLogout.value; return }
         resetSession()
         if dataStore.isPersistent { SecItemDelete(Self.keychainQuery as CFDictionary) }
+        let epoch = sessionEpoch
         let task = Task {
+            await previousLogout?.value
             await self.restoreTask?.value
-            await self.dataStore.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast)
+            if preservingLogto {
+                let cookies = self.dataStore.httpCookieStore
+                for cookie in await cookies.allCookies() {
+                    let domain = cookie.domain.trimmingCharacters(in: CharacterSet(charactersIn: ".")).lowercased()
+                    if domain == "card.nbtca.space" || cookie.name == "CF_Authorization" {
+                        await cookies.deleteCookie(cookie)
+                    }
+                }
+            } else {
+                await self.dataStore.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast)
+            }
             await self.images.removeAll()
+            if epoch == self.sessionEpoch { self.logoutTask = nil }
         }
         logoutTask = task
         loginRevision = UUID()
         await task.value
-        logoutTask = nil
     }
 
     func clearPageCache() {
@@ -209,7 +227,7 @@ final class CardClient {
     }
 
     private func session(expectedLogin: UUID? = nil) async throws -> Session {
-        if let logoutTask { await logoutTask.value }
+        await waitForLogout()
         let epoch = sessionEpoch
         await restore()
         let key = await credentials(for: CardRoute.url("/me")!).key

@@ -6,6 +6,10 @@
 	objectVersion = 77;
 	objects = {
 
+/* Begin PBXBuildFile section */
+		EBB4A2ED3084A00000028AB3 /* LogtoClient in Frameworks */ = {isa = PBXBuildFile; productRef = EBB4A2EF3084A00000028AB3 /* LogtoClient */; };
+/* End PBXBuildFile section */
+
 /* Begin PBXContainerItemProxy section */
 		A1B2C3D4E5F6010203040501 /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
@@ -38,6 +42,7 @@
 		EBB4A2DB30849FFE00028AB3 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			files = (
+				EBB4A2ED3084A00000028AB3 /* LogtoClient in Frameworks */,
 			);
 		};
 		EBD490FB3084A30A00F67A92 /* Frameworks */ = {
@@ -83,6 +88,9 @@
 				EBB4A2E030849FFE00028AB3 /* nbtca */,
 			);
 			name = nbtca;
+			packageProductDependencies = (
+				EBB4A2EF3084A00000028AB3 /* LogtoClient */,
+			);
 			productName = nbtca;
 			productReference = EBB4A2DE30849FFE00028AB3 /* nbtca.app */;
 			productType = "com.apple.product-type.application";
@@ -135,6 +143,9 @@
 			);
 			mainGroup = EBB4A2D530849FFE00028AB3;
 			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				EBB4A2EE3084A00000028AB3 /* XCRemoteSwiftPackageReference "swift" */,
+			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = EBB4A2DF30849FFE00028AB3 /* Products */;
 			projectDirPath = "";
@@ -326,6 +337,7 @@
 					"@executable_path/Frameworks",
 				);
 				MARKETING_VERSION = 1.0;
+				NBTCA_ENABLE_SYSTEM_LOGIN = YES;
 				PRODUCT_BUNDLE_IDENTIFIER = "com.Maverick-Charmer.nbtca";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
@@ -348,6 +360,7 @@
 				DEVELOPMENT_TEAM = 32HF9YRXNS;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Config/Release.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "拔电关机";
 				INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription = "将课表导出到日历，并在再次导出时更新已有课程日程。";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "连接校园网教务、学工系统，查询课表、考试、成绩和寝室文明。";
@@ -361,6 +374,7 @@
 					"@executable_path/Frameworks",
 				);
 				MARKETING_VERSION = 1.0;
+				NBTCA_ENABLE_SYSTEM_LOGIN = YES;
 				PRODUCT_BUNDLE_IDENTIFIER = "com.Maverick-Charmer.nbtca";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
@@ -451,6 +465,25 @@
 			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		EBB4A2EE3084A00000028AB3 /* XCRemoteSwiftPackageReference "swift" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/logto-io/swift.git";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 2.0.0;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		EBB4A2EF3084A00000028AB3 /* LogtoClient */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = EBB4A2EE3084A00000028AB3 /* XCRemoteSwiftPackageReference "swift" */;
+			productName = LogtoClient;
+		};
+/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = EBB4A2D630849FFE00028AB3 /* Project object */;
 	validationLevel = 1;
