@@ -14,9 +14,10 @@ private enum ArticleReaderResources {
     }
     static func document(article: NewsArticle, originalHTML: String?) throws -> String {
         let (css, js) = try assets.get()
+        let cover = article.coverURL.isEmpty ? PublicHTML.cover(originalHTML ?? "", base: article.articleURL) : article.coverURL
         let payload: [String: Any] = ["title": article.title, "category": article.category,
             "author": article.author, "published": article.published, "tags": article.tags,
-            "cover": article.coverURL, "url": article.articleURL, "summary": article.summary,
+            "cover": cover, "url": article.articleURL, "summary": article.summary,
             "markdown": article.markdown, "originalHTML": originalHTML ?? ""]
         // Base64 keeps article text (including </script>) out of executable HTML.
         let data = try JSONSerialization.data(withJSONObject: payload).base64EncodedString()

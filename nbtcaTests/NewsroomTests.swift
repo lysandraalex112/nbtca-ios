@@ -75,4 +75,28 @@ final class NewsroomTests: XCTestCase {
         XCTAssertNotNil(store.error)
         XCTAssertTrue(store.cached)
     }
+
+    func testArchiveCoversDoNotDelayFeedAndAreRestoredOffline() async {
+        let cache = URL.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: cache) }
+        let base = "https://example.test/feed"
+        let cover = "https://example.test/older.webp"
+        var pending: CheckedContinuation<[String: String], Never>?
+        let store = NewsroomStore(cacheDirectory: cache, fetchCovers: {
+            await withCheckedContinuation { pending = $0 }
+        }) { _ in ["recent": [["id": "older", "title": "旧文章"]]] }
+        let load = Task { await store.loadIfNeeded(baseURL: base) }
+        while pending == nil { await Task.yield() }
+        for _ in 0..<50 where store.feed == nil { await Task.yield() }
+        XCTAssertEqual(store.feed?.all.map(\.id), ["older"])
+        XCTAssertTrue(store.coverSources.isEmpty)
+        pending?.resume(returning: ["older": cover])
+        await load.value
+        XCTAssertEqual(store.coverSources["older"], cover)
+
+        let offline = NewsroomStore(cacheDirectory: cache) { _ in throw URLError(.notConnectedToInternet) }
+        await offline.loadIfNeeded(baseURL: base)
+        XCTAssertTrue(offline.cached)
+        XCTAssertEqual(offline.coverSources["older"], cover)
+    }
 }

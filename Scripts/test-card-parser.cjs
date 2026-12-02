@@ -27,8 +27,10 @@ const profileForm = `<form class="panel form" method="post"><input name="word" v
     `<button class="swatch" data-hue="${hue}"></button>`).join('')}</div></form>`;
 
 test('member profile reads upstream fields and swatches; saved requires its receipt', () => {
-  const html = nav + member + profileForm + '<input name="role" value="unrelated"><button class="swatch" data-hue="17"></button>';
+  const profileNav = nav.replace('</nav>', '<a class="me" href="/me" title="member@example.invalid">个人中心</a></nav>');
+  const html = profileNav + member + profileForm + '<input name="role" value="unrelated"><button class="swatch" data-hue="17"></button>';
   const page = parse(html);
+  assert.equal(page.accountEmail, 'member@example.invalid');
   assert.deepEqual(page.cards[0], {
     name: '测试社员', alias: '代号A', word: 'TEST', section: '开发部', role: '社员', joined: '2024',
     github: 'synthetic', motto: '原始签名', hue: 248, background: '/media/members/test-bg.png', portrait: '', path: '/members/synthetic'
@@ -42,6 +44,7 @@ test('member profile reads upstream fields and swatches; saved requires its rece
   assert.equal(parse(html + '<p class="notice">已保存。</p>').profileSaved, true);
   assert.equal(parse(html + '<p class="error notice">未保存</p>').profileSaved, false);
   assert.equal(parse(html + '<p class="notice">已保存。</p>', '/members/synthetic').profileSaved, false);
+  assert.equal(parse(html, '/members/synthetic').accountEmail, null);
 });
 
 test('wall deduplicates native member destinations and accepts an empty wall', () => {

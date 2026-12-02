@@ -9,7 +9,7 @@ struct NewsroomView: View {
     }
     private func articles(in category: String) -> [NewsArticle] {
         (store.feed?.all ?? []).filter {
-            (category == "全部" || $0.category == category) &&
+            (category == "全部" || $0.category == category || $0.tags.contains(category)) &&
             (search.isEmpty || ($0.title + $0.summary).localizedCaseInsensitiveContains(search))
         }
     }
@@ -73,6 +73,9 @@ struct NewsroomView: View {
     }
     private func articlePage(for category: String, columnCount: Int) -> some View {
         let pageArticles = articles(in: category)
+        let featuredIDs = Set(store.feed?.featured.map(\.id) ?? [])
+        let featured = pageArticles.filter { featuredIDs.contains($0.id) }
+        let recent = pageArticles.filter { !featuredIDs.contains($0.id) }
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: 16) {
                 if store.cached {
@@ -88,13 +91,18 @@ struct NewsroomView: View {
                     Button("重新加载") { Task { await store.refresh(baseURL: NbtcaEndpoints.rss) } }.buttonStyle(.bordered)
                 }
                 if let feed = store.feed, !feed.all.isEmpty {
-                    SectionHeading(title: category == "全部" ? "最新动态" : category, detail: "\(pageArticles.count) 篇内容")
-                    LazyVGrid(columns: AppLayout.columns(columnCount), alignment: .leading, spacing: 20) {
-                        ForEach(Array(pageArticles.enumerated()), id: \.element.id) { index, article in
-                            NavigationLink { ArticleDetailView(article: article) } label: {
-                                ArticleCard(article: article, prominent: columnCount > 1 || (index == 0 && search.isEmpty))
-                            }.buttonStyle(.plain)
+                    if !featured.isEmpty {
+                        SectionHeading(title: "精选")
+                        if let lead = featured.first, search.isEmpty {
+                            articleLink(lead, prominent: true).frame(maxWidth: 760)
+                            articleGrid(Array(featured.dropFirst()), columns: columnCount)
+                        } else {
+                            articleGrid(featured, columns: columnCount)
                         }
+                    }
+                    if !recent.isEmpty {
+                        SectionHeading(title: "最新文章", detail: "\(recent.count) 篇内容")
+                        articleGrid(recent, columns: columnCount)
                     }
                     if pageArticles.isEmpty { ContentUnavailableView.search(text: search) }
                 } else if store.loading {
@@ -105,25 +113,43 @@ struct NewsroomView: View {
             }.pageContent(maxWidth: AppLayout.gridMaxWidth)
         }
     }
+
+    private func articleGrid(_ articles: [NewsArticle], columns: Int) -> some View {
+        LazyVGrid(columns: AppLayout.columns(columns), alignment: .leading, spacing: 12) {
+            ForEach(articles) { article in articleLink(article) }
+        }
+    }
+
+    private func articleLink(_ article: NewsArticle, prominent: Bool = false) -> some View {
+        NavigationLink { ArticleDetailView(article: article) } label: {
+            ArticleCard(article: article, prominent: prominent, coverSource: store.coverSources[article.id] ?? article.coverURL)
+        }.buttonStyle(.plain)
+    }
 }
 
 private struct ArticleCard: View {
     let article: NewsArticle
     let prominent: Bool
+    let coverSource: String
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if prominent {
-                RemoteImage(source: article.coverURL).aspectRatio(16.0 / 9, contentMode: .fit)
+                RemoteImage(source: coverSource, useKingfisher: true).aspectRatio(16.0 / 9, contentMode: .fit)
             }
-            HStack(alignment: .top, spacing: 14) {
+            HStack(alignment: .center, spacing: 12) {
                 VStack(alignment: .leading, spacing: 10) {
                     Text(article.category.uppercased()).font(.caption2.bold()).tracking(1).foregroundStyle(Color.brand)
                     Text(article.title).font(prominent ? .title3.bold() : .headline).foregroundStyle(.primary).lineLimit(3)
                     if prominent && !article.summary.isEmpty { Text(article.summary).font(.subheadline).foregroundStyle(.secondary).lineLimit(3) }
                     Text(article.published + " · " + article.author).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 }
-                if !prominent { Spacer(minLength: 0); RemoteImage(source: article.coverURL).frame(width: 88, height: 88).clipped().clipShape(RoundedRectangle(cornerRadius: 12)) }
-            }.padding(20)
+                Spacer(minLength: 0)
+                if !prominent {
+                    RemoteImage(source: coverSource, useKingfisher: true)
+                        .frame(width: 72, height: 72).clipShape(RoundedRectangle(cornerRadius: 12))
+                }
+            }.padding(prominent ? 20 : 14)
         }.background(Color.card, in: RoundedRectangle(cornerRadius: 22)).clipShape(RoundedRectangle(cornerRadius: 22))
     }
 }
@@ -202,5 +228,7 @@ struct ArticleDetailView: View {
 }
 
 private extension NewsroomStore {
-    static let shared = NewsroomStore { _ in try await PublicContent.shared.feed() }
+    static let shared = NewsroomStore(fetchCovers: { try await PublicContent.shared.blogCovers() }) { _ in
+        try await PublicContent.shared.feed()
+    }
 }
