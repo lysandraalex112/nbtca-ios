@@ -12,6 +12,7 @@ nonisolated enum CardRoute {
         if ["/me", "/e", "/members"].contains(path) { return true }
         return path != "/e/new" && path.range(of: #"\A/(members|e)/[A-Za-z0-9_-]+\z"#, options: .regularExpression) != nil
     }
+    static func publicEventPage(_ path: String) -> Bool { path == "/e" || path.hasPrefix("/e/") }
     static func media(_ path: String) -> URL? {
         guard let url = url(path), url.path.hasPrefix("/media/members/"), !url.path.contains("..") else { return nil }
         return url
@@ -87,6 +88,7 @@ nonisolated struct CardPage: Codable {
     let claimError: String
     let claimConfirmed, profileSaved, cacheable, hasParticipantTicket, signedOut: Bool
     let swatchHues: [Int]
+    let accountEmail: String?
 }
 
 nonisolated enum CardError: LocalizedError {

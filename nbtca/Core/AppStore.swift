@@ -20,6 +20,7 @@ struct StoredSession: Codable {
     var refreshToken: String?
     var expires: Date
     var profile: UserProfile
+    var usedSystemBrowser: Bool? = nil
 }
 
 enum SessionKeychain {
@@ -171,7 +172,8 @@ final class AuthStore {
         await CardClient.shared.logout(preservingLogto: preservingLogto)
         try Task.checkCancellation()
         guard currentRevision == revision else { throw CancellationError() }
-        let newSession = StoredSession(accessToken: token, refreshToken: refreshToken, expires: expires, profile: profile)
+        let newSession = StoredSession(accessToken: token, refreshToken: refreshToken, expires: expires,
+                                       profile: profile, usedSystemBrowser: !preservingLogto)
         try SessionKeychain.save(newSession); session = newSession; viewRole = "auto"; notice = nil
     }
     func validToken() async throws -> String {
@@ -187,7 +189,8 @@ final class AuthStore {
                 let token = tokens.string("access_token")
                 guard !token.isEmpty else { throw APIError(message: "刷新登录凭证失败") }
                 let updated = StoredSession(accessToken: token, refreshToken: tokens["refresh_token"] as? String ?? refresh,
-                                            expires: Date().addingTimeInterval(tokens["expires_in"] as? Double ?? 3600), profile: session.profile)
+                                            expires: Date().addingTimeInterval(tokens["expires_in"] as? Double ?? 3600),
+                                            profile: session.profile, usedSystemBrowser: session.usedSystemBrowser)
                 try SessionKeychain.save(updated); self.session = updated
                 return token
             } catch let error as APIError where error.status == 400 || error.status == 401 {

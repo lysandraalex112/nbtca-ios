@@ -100,8 +100,9 @@ python3 Scripts/test-academic.py
 
 - 功能对照 Android MD3 `3f78896` 和 Card 网站 `a00dfe5`。固定在顶部的三个分区分别打开 `/me`、`/e` 和 `/members`。社员可编辑自己的卡片，已登录访客可查看待入场券、票根以及空票夹提示。从票夹或活动列表进入详情，返回时回到原分区。
 - 活动列表分别解析近期、往期和各自的日期与场地。领券按页面实际表单收集姓名、学号、班级和手机号，支持无需填写资料的活动。提交时带上表单隐藏值，遇到未支持的字段可打开官方活动页。服务端的字段错误直接显示，同活动的 `303 ?issued` 回跳经 GET 确认签发状态后才提示成功。
-- Card 与 NBTCA 账号登录页共用同一个持久 WKWebsiteDataStore，复用 Logto 网页会话。点击登录后由 Cloudflare Access 签发 Card Cookie，另存设备专用钥匙串，保留原始域、路径和到期时间，临时会话本地最长保留 7 天。退出 NBTCA 账号时同时退出 Card 并清除共享网页会话。
-- 原生请求仅发送符合 Card 域和路径的 Cookie，逐跳验证站内重定向，拒绝将 Cookie 带到授权域或外部地址。HTML 在本机空白、隔离的 WebKit 中由 DOMParser 解析，使用网站现有的卡面和活动节点，不执行原网页脚本。
+- 从系统浏览器登录 NBTCA 后，点击「登录 Card」通过 Cloudflare Access Managed OAuth 在同一个系统窗口授权。iOS 用 `https://card.nbtca.space/me` 注册公共客户端，并通过授权码、PKCE 和 `space.nbtca.ios://card-callback` 获取 Card 凭证。保存前检查 `/me` 上的邮箱与当前 NBTCA 账号是否一致。凭证保存在设备专用钥匙串，支持自动续期。Cloudflare 需要对 `/me` 所在的 Card 应用启用 Managed OAuth 和动态客户端注册，并允许该回调。
+- App 内授权与 NBTCA 内嵌登录共用持久 WKWebsiteDataStore，复用 Logto 网页会话。Card Cookie 保留原始域、路径和到期时间，临时会话本地最长保留 7 天。退出 NBTCA 账号时同时退出 Card 并清除本地凭证。公开 `/e` 活动路由使用网站会话显示个人活动券、领券和入场码，活动详情中的登录入口使用 App 内授权。
+- 原生请求向 Card 受保护路由发送 OAuth 凭证，或发送符合 Card 域和路径的 Cookie。请求逐跳验证站内重定向。HTML 在本机空白、隔离的 WebKit 中由 DOMParser 解析，使用网站现有的卡面和活动节点，不执行原网页脚本。
 - 社员墙为双列，活动卡片按窗口宽度排列；卡片支持正反面、触摸光泽，使用 Android 原有品牌图、Bebas Neue 字体和活动券视频。字体 OFL 随资源保留，视频在后台和离开页面时暂停并释放。
 - 卡面字段和主色调实时预览，优先采用网站表单的色板。照片先在后台修正方向并下采样，裁切为 5:7，支持缩放、拖动与 90 度旋转。资料修改后先检查网站保存回执，再上传待处理的图片。每张图片的 full / thumb 通过 PUT `/api/me/media?kind=background|portrait` 上传，合计最多 4 MiB；重试会跳过已确认保存的步骤。
 - 私有图片只访问 `/media/members/`，按 Card 会话隔离缓存。普通浏览页仅在内存中按会话缓存，最多 24 页，活动列表 1 分钟、其他浏览页 5 分钟内可复用。临时断网时可显示该会话上次成功加载的内容并提示用户。App 进入后台时清空页面缓存，账号变更和退出时同时清理页面与图片。活动券详情、领券表单和入场码不进入页面缓存。
@@ -136,7 +137,7 @@ python3 Scripts/test-academic.py
 
 系统登录使用 Logto Swift SDK 2.x 和 iOS 的 `ASWebAuthenticationSession`。Logto Native 应用的 **Redirect URIs** 同时登记 `space.nbtca.ios://callback` 和 App 内登录使用的 HTTPS 回调。Debug 和 Release 均默认启用系统登录。点「登录 / 注册」会直接打开系统认证窗口，可在 GitHub 页面使用通行密钥。取消后可重试或改用 App 内登录。
 
-系统浏览器和 App 内的 Card 网页使用各自的会话。通过系统浏览器登录后，Card 仍走 Cloudflare Access，需要在 App 内单独授权。需要复用 Card 网页会话时可从登录弹窗改用 App 内登录。回调尚未登记的构建环境可设置 `NBTCA_ENABLE_SYSTEM_LOGIN=NO`。
+系统浏览器中的 Logto 会话可用于 Card 的 Managed OAuth 授权。Card 的 App 内授权仍可复用 NBTCA 内嵌登录的网页会话。回调尚未登记的构建环境可设置 `NBTCA_ENABLE_SYSTEM_LOGIN=NO`。
 
 ## 验证
 

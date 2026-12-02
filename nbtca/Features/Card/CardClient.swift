@@ -81,6 +81,8 @@ final class CardClient {
     @ObservationIgnored private var sessionEpoch = UUID()
     @ObservationIgnored private var restoreTask: Task<Void, Never>?
     @ObservationIgnored private var logoutTask: Task<Void, Never>?
+    @ObservationIgnored private var oauthGrant: CardOAuthGrant?
+    @ObservationIgnored private var oauthRefresh: Task<String, Error>?
     @ObservationIgnored private var writing = false
     @ObservationIgnored private var knownIdentity: String?
     @ObservationIgnored private var observedIdentity = false
@@ -92,10 +94,10 @@ final class CardClient {
         let epoch: UUID
         let key: String?
     }
-    private static var keychainQuery: [String: Any] {
+    private static func keychainQuery(_ account: String) -> [String: Any] {
         [kSecClass as String: kSecClassGenericPassword,
          kSecAttrService as String: Bundle.main.bundleIdentifier ?? "space.nbtca.ios",
-         kSecAttrAccount as String: "card.session"]
+         kSecAttrAccount as String: account]
     }
     convenience init() {
         let config = URLSessionConfiguration.ephemeral
@@ -118,7 +120,13 @@ final class CardClient {
         guard dataStore.isPersistent else { return }
         if let restoreTask { await restoreTask.value; return }
         let epoch = sessionEpoch
-        let task = Task { await self.restoreCookies(epoch: epoch) }
+        let task = Task {
+            guard self.sessionEpoch == epoch else { return }
+            if let data = self.storedData("card.oauth") {
+                self.oauthGrant = try? JSONDecoder().decode(CardOAuthGrant.self, from: data)
+            }
+            if self.oauthGrant == nil { await self.restoreCookies(epoch: epoch) }
+        }
         restoreTask = task
         await task.value
     }
@@ -128,10 +136,7 @@ final class CardClient {
     }
 
     private func restoreCookies(epoch: UUID) async {
-        var query = Self.keychainQuery; query[kSecReturnData as String] = true; query[kSecMatchLimit as String] = kSecMatchLimitOne
-        var result: CFTypeRef?
-        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
-              let data = result as? Data, data.count < 512 * 1024,
+        guard let data = storedData("card.session"),
               let archive = try? JSONDecoder().decode(CardCookieArchive.self, from: data) else { return }
         let saved = archive.restored()
         let existing = await dataStore.httpCookieStore.allCookies().filter { CardCookieArchive.accepts($0) }
@@ -148,6 +153,7 @@ final class CardClient {
     }
     func didLogin() async throws {
         guard logoutTask == nil else { throw CancellationError() }
+        removeOAuthGrant()
         resetSession()
         loginRevision = UUID()
         let epoch = sessionEpoch
@@ -156,24 +162,79 @@ final class CardClient {
         try await persist()
         guard epoch == sessionEpoch else { throw CancellationError() }
     }
+    func acceptOAuth(_ grant: CardOAuthGrant, expectedLogin: UUID, account: UserProfile?) async throws {
+        await waitForLogout()
+        await restore()
+        try Task.checkCancellation()
+        guard expectedLogin == loginRevision, account?.sub == AuthStore.shared.user?.sub else { throw CancellationError() }
+        var request = URLRequest(url: CardRoute.url("/me")!, cachePolicy: .reloadIgnoringLocalCacheData)
+        request.setValue("Bearer " + grant.accessToken, forHTTPHeaderField: "Authorization")
+        let (data, response) = try await requestData(request)
+        guard let response = response as? HTTPURLResponse, response.url == request.url,
+              (200..<300).contains(response.statusCode), response.mimeType == "text/html", data.count < 12 * 1024 * 1024,
+              let html = String(data: data, encoding: .utf8) else { throw CardError.accessDenied }
+        let page = try await CardHTMLParser().parse(html, path: "/me")
+        guard let email = page.accountEmail, !email.isEmpty else { throw CardError.login }
+        if let account {
+            guard !account.email.isEmpty else { throw CardError.message("当前 NBTCA 账号缺少可核对的邮箱，请改用 App 内授权") }
+            guard email.caseInsensitiveCompare(account.email) == .orderedSame else {
+                throw CardError.message("Card 授权使用了另一个账号，请选择当前 NBTCA 账号")
+            }
+        }
+        try Task.checkCancellation()
+        guard expectedLogin == loginRevision, account?.sub == AuthStore.shared.user?.sub else { throw CancellationError() }
+        try save(grant, account: "card.oauth")
+        oauthRefresh?.cancel()
+        oauthRefresh = nil
+        oauthGrant = grant
+        resetSession()
+        if dataStore.isPersistent { SecItemDelete(Self.keychainQuery("card.session") as CFDictionary) }
+        loginRevision = UUID()
+        await images.removeAll()
+    }
+
     private func persist() async throws {
-        guard dataStore.isPersistent else { return }
+        guard dataStore.isPersistent, oauthGrant == nil else { return }
         let epoch = sessionEpoch
         let archive = CardCookieArchive(await dataStore.httpCookieStore.allCookies())
         guard sessionEpoch == epoch else { throw CancellationError() }
-        let data = try JSONEncoder().encode(archive)
+        try save(archive, account: "card.session")
+    }
+
+    private func storedData(_ account: String) -> Data? {
+        var query = Self.keychainQuery(account)
+        query[kSecReturnData as String] = true
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
+        var result: CFTypeRef?
+        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
+              let data = result as? Data, data.count < 512 * 1024 else { return nil }
+        return data
+    }
+
+    private func save<T: Encodable>(_ value: T, account: String) throws {
+        guard dataStore.isPersistent else { return }
+        let data = try JSONEncoder().encode(value)
+        let query = Self.keychainQuery(account)
         let values: [String: Any] = [kSecValueData as String: data, kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly]
-        let status = SecItemUpdate(Self.keychainQuery as CFDictionary, values as CFDictionary)
+        let status = SecItemUpdate(query as CFDictionary, values as CFDictionary)
         if status == errSecItemNotFound {
-            var query = Self.keychainQuery; values.forEach { query[$0.key] = $0.value }
+            var query = query; values.forEach { query[$0.key] = $0.value }
             guard SecItemAdd(query as CFDictionary, nil) == errSecSuccess else { throw CardError.message("无法保存登录凭证") }
         } else if status != errSecSuccess { throw CardError.message("无法保存登录凭证") }
     }
+    private func removeOAuthGrant() {
+        oauthRefresh?.cancel()
+        oauthRefresh = nil
+        oauthGrant = nil
+        if dataStore.isPersistent { SecItemDelete(Self.keychainQuery("card.oauth") as CFDictionary) }
+    }
+
     func logout(preservingLogto: Bool = false) async {
         let previousLogout = logoutTask
         if let previousLogout, preservingLogto { await previousLogout.value; return }
         resetSession()
-        if dataStore.isPersistent { SecItemDelete(Self.keychainQuery as CFDictionary) }
+        removeOAuthGrant()
+        if dataStore.isPersistent { SecItemDelete(Self.keychainQuery("card.session") as CFDictionary) }
         let epoch = sessionEpoch
         let task = Task {
             await previousLogout?.value
@@ -215,6 +276,7 @@ final class CardClient {
     }
 
     private func credentials(for url: URL) async -> (key: String?, header: String) {
+        if let oauthGrant { return (oauthGrant.cacheKey, "") }
         let cookies = await dataStore.httpCookieStore.allCookies().filter { CardCookieArchive.accepts($0) }
         let tokens = Set(cookies.filter { $0.name == "CF_Authorization" && $0.path == "/" && !$0.value.isEmpty }.map(\.value))
         let key = tokens.count == 1 ? tokens.first.map { token in
@@ -271,19 +333,28 @@ final class CardClient {
             sessionEpoch = UUID()
             writing = false
             pages.bind(to: nil)
-            if dataStore.isPersistent { SecItemDelete(Self.keychainQuery as CFDictionary) }
+            if dataStore.isPersistent {
+                SecItemDelete(Self.keychainQuery("card.session") as CFDictionary)
+                SecItemDelete(Self.keychainQuery("card.oauth") as CFDictionary)
+            }
+            oauthRefresh?.cancel()
+            oauthRefresh = nil
             loginRevision = UUID()
         }
         await images.removeAll()
     }
 
     private func send(_ url: URL, session: Session, method: String = "GET", body: Data? = nil, contentType: String? = nil) async throws -> (Data, HTTPURLResponse) {
+        guard url.scheme == "https", url.host == "card.nbtca.space", url.port == nil,
+              url.user == nil, url.password == nil else { throw CardError.message("Card 返回了无效跳转") }
+        let bearer = CardRoute.publicEventPage(url.path) ? nil : try await oauthToken(session: session)
         let credentials = await credentials(for: url)
         try Task.checkCancellation()
         guard sessionEpoch == session.epoch, session.key == credentials.key else { throw CancellationError() }
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
         request.httpMethod = method; request.httpBody = body
-        request.setValue(credentials.header, forHTTPHeaderField: "Cookie")
+        if let bearer { request.setValue("Bearer " + bearer, forHTTPHeaderField: "Authorization") }
+        else if !credentials.header.isEmpty { request.setValue(credentials.header, forHTTPHeaderField: "Cookie") }
         request.setValue("text/html,application/json,image/*", forHTTPHeaderField: "Accept")
         if let contentType { request.setValue(contentType, forHTTPHeaderField: "Content-Type") }
         if method != "GET" {
@@ -307,6 +378,24 @@ final class CardClient {
         return (data, response)
     }
 
+    private func oauthToken(session: Session) async throws -> String? {
+        guard let grant = oauthGrant, grant.cacheKey == session.key, !loginRequired else { return nil }
+        if grant.expires.timeIntervalSinceNow > 30 { return grant.accessToken }
+        if let oauthRefresh { return try await oauthRefresh.value }
+        let task = Task { @MainActor in
+            let updated = try await CardOAuth.refresh(grant)
+            try Task.checkCancellation()
+            guard session.epoch == self.sessionEpoch, self.oauthGrant?.id == grant.id else { throw CancellationError() }
+            try self.save(updated, account: "card.oauth")
+            self.oauthGrant = updated
+            return updated.accessToken
+        }
+        oauthRefresh = task
+        defer { if session.epoch == sessionEpoch { oauthRefresh = nil } }
+        do { return try await task.value }
+        catch CardError.login { try await reject(.login, session: session) }
+    }
+
     func page(_ path: String, force: Bool = false) async throws -> CardPage {
         try await load(path, force: force).page
     }
@@ -322,7 +411,8 @@ final class CardClient {
         do {
             let page = try await fetch(path, session: session)
             guard epoch == pageEpoch else { throw CancellationError() }
-            if page.signedOut && session.key != nil && !loginRequired {
+            let publicOAuthPage = oauthGrant != nil && CardRoute.publicEventPage(path)
+            if page.signedOut && session.key != nil && !loginRequired && !publicOAuthPage {
                 // Public pages can report a revoked login in an otherwise successful 200 response.
                 try await invalidateAccess(.login, session: session)
             } else if activeReads[path] == readID && !writing {
@@ -468,7 +558,7 @@ final class CardClient {
     }
 }
 
-private final class CardRedirectPolicy: NSObject, URLSessionTaskDelegate {
+final class CardRedirectPolicy: NSObject, URLSessionTaskDelegate {
     nonisolated func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
                                newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) { completionHandler(nil) }
 }

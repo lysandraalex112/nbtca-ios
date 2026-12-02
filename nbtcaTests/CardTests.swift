@@ -27,6 +27,21 @@ final class CardTests: XCTestCase {
         XCTAssertEqual(CardRoute.thumbnail("/media/members/a.png"),"/media/members/a.thumb.png")
         XCTAssertEqual(CardRoute.thumbnail("/media/members/a.thumb.png"),"/media/members/a.thumb.png")
     }
+    func testCardOAuthOnlyAcceptsItsOwnMatchingCallback() throws {
+        let callback = "space.nbtca.ios://card-callback"
+        let accepted = try XCTUnwrap(URL(string: callback + "?state=fixture&code=received"))
+        XCTAssertEqual(try CardOAuth.authorizationCode(in: accepted, state: "fixture"), "received")
+        let rejected = [
+            "space.nbtca.ios://callback?state=fixture&code=received",
+            callback + "?state=wrong&code=received",
+            callback + "?state=fixture&state=fixture&code=received",
+            callback + "?state=fixture&code=one&code=two",
+            callback + "?state=fixture&error=access_denied&code=received"
+        ]
+        for url in rejected {
+            XCTAssertThrowsError(try CardOAuth.authorizationCode(in: XCTUnwrap(URL(string: url)), state: "fixture"))
+        }
+    }
     func testCookiesStayIsolatedKeepExpiryAndRestoreSessionCookies() throws {
         let now = Date(timeIntervalSince1970:1800000000)
         func cookie(_ domain:String,expires:Date? = nil) -> HTTPCookie {

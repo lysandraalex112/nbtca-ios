@@ -129,6 +129,7 @@
     pass: null, title: '', chip: '', when: '', summary: '', holder: '', notice: '', timeline: [],
     claim: false, asksName: false, needsLogin: false, claimFields: [], unsupportedClaimFields: [], claimError: '',
     claimConfirmed: false, profileSaved: false, swatchHues: [], hasParticipantTicket: false, signedOut,
+    accountEmail: path === '/me' ? doc.querySelector('nav a.me[href="/me"]:not(.signin)')?.getAttribute('title') ?? null : null,
     cacheable: !signedOut && !eventPath(path) && !doc.querySelector('[data-ticket], form.claim')
   };
   if (path === '/me' || memberPath(path)) {

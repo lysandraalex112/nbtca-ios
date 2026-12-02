@@ -48,6 +48,7 @@ private struct CardRouteContent: View {
     @State private var submitting = false
     @State private var loggingOut = false
     @State private var showLogin = false
+    @State private var preferWebLogin = false
     @State private var edit: EditSelection?
     @State private var showLogout = false
     @State private var visible = false
@@ -105,7 +106,7 @@ private struct CardRouteContent: View {
             .disabled(submitting || loggingOut)
         }
         .sheet(isPresented: $showLogin) {
-            CardLoginView { showLogin = false }
+            CardLoginView(preferWeb: preferWebLogin) { showLogin = false }
         }
         .sheet(item: $edit) { selection in
             CardEditView(card: selection.card, initial: selection.page.fields, swatchHues: selection.page.swatchHues) { updated in
@@ -278,7 +279,7 @@ private struct CardRouteContent: View {
             if page.claim {
                 claimForm(page)
             } else if page.needsLogin {
-                Button("登录后领取") { beginLogin() }.buttonStyle(.borderedProminent)
+                Button("登录后领取") { beginLogin(preferWeb: true) }.buttonStyle(.borderedProminent)
             }
         }
     }
@@ -337,8 +338,9 @@ private struct CardRouteContent: View {
         fieldEdits = fieldEdits.filter { names.contains($0.key) }
     }
 
-    private func beginLogin() {
+    private func beginLogin(preferWeb: Bool = false) {
         clearDisplay()
+        preferWebLogin = preferWeb
         showLogin = true
     }
 
