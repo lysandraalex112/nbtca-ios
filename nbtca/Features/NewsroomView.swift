@@ -2,8 +2,9 @@ import SwiftUI
 
 struct NewsroomView: View {
     @State private var store = NewsroomStore.shared
-    @State private var category = "全部"
+    @State private var category: String? = "全部"
     @State private var search = ""
+    private let contentPadding: CGFloat = 20
     private var categories: [String] {
         ["全部"] + (store.feed?.categories ?? []).filter { $0 != "全部" }
     }
@@ -18,19 +19,14 @@ struct NewsroomView: View {
             VStack(spacing: 0) {
                 UpcomingCourseBanner()
                 categoryTabs
-                TabView(selection: $category) {
-                    ForEach(categories, id: \.self) { item in
-                        articlePage(for: item, columnCount: columnCount).tag(item)
-                    }
-                }
-                .tabViewStyle(.page(indexDisplayMode: .never))
+                articlePager(columnCount: columnCount)
             }
         }
         .background(Color.canvas).navigationTitle("拔电关机")
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "搜索资讯")
         .onChange(of: categories) { _, values in
-            if !values.contains(category) { category = "全部" }
+            if !values.contains(category ?? "") { category = "全部" }
         }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -61,17 +57,41 @@ struct NewsroomView: View {
                         .accessibilityAddTraits(category == item ? .isSelected : [])
                         .id(item)
                     }
-                }.padding(.horizontal, 20).padding(.vertical, 10)
+                }.padding(.horizontal, contentPadding).padding(.vertical, 10)
             }
+            .clipped()
             .fixedSize(horizontal: false, vertical: true)
             .onChange(of: category) { _, selected in
+                guard let selected else { return }
                 withAnimation(.easeInOut(duration: 0.22)) {
                     proxy.scrollTo(selected, anchor: .center)
                 }
             }
         }.frame(maxWidth: AppLayout.gridMaxWidth).frame(maxWidth: .infinity)
     }
-    private func articlePage(for category: String, columnCount: Int) -> some View {
+    private func articlePager(columnCount: Int) -> some View {
+        GeometryReader { viewport in
+            let size = viewport.size
+            let contentWidth = max(0, min(size.width, AppLayout.gridMaxWidth) - 2 * contentPadding)
+            ScrollView(.horizontal) {
+                LazyHStack(spacing: 0) {
+                    ForEach(categories, id: \.self) { item in
+                        articlePage(for: item, columnCount: columnCount, contentWidth: contentWidth)
+                            .frame(width: size.width, height: size.height)
+                    }
+                }
+                .scrollTargetLayout()
+            }
+            .scrollIndicators(.hidden)
+            .scrollTargetBehavior(.paging)
+            // Keeping the current category by ID lets SwiftUI realign it after a resize.
+            .scrollPosition(id: $category, anchor: .center)
+            .frame(width: size.width, height: size.height)
+            .clipped()
+        }
+    }
+
+    private func articlePage(for category: String, columnCount: Int, contentWidth: CGFloat) -> some View {
         let pageArticles = articles(in: category)
         let featuredIDs = Set(store.feed?.featured.map(\.id) ?? [])
         let featured = pageArticles.filter { featuredIDs.contains($0.id) }
@@ -94,7 +114,7 @@ struct NewsroomView: View {
                     if !featured.isEmpty {
                         SectionHeading(title: "精选")
                         if let lead = featured.first, search.isEmpty {
-                            articleLink(lead, prominent: true).frame(maxWidth: 760)
+                            articleLink(lead, featuredWidth: min(contentWidth, 760))
                             articleGrid(Array(featured.dropFirst()), columns: columnCount)
                         } else {
                             articleGrid(featured, columns: columnCount)
@@ -110,7 +130,10 @@ struct NewsroomView: View {
                 } else if store.error == nil {
                     ContentUnavailableView("暂无资讯", systemImage: "newspaper")
                 }
-            }.pageContent(maxWidth: AppLayout.gridMaxWidth)
+            }
+            .frame(width: contentWidth, alignment: .leading)
+            .padding(contentPadding)
+            .frame(maxWidth: .infinity)
         }
     }
 
@@ -120,22 +143,24 @@ struct NewsroomView: View {
         }
     }
 
-    private func articleLink(_ article: NewsArticle, prominent: Bool = false) -> some View {
+    private func articleLink(_ article: NewsArticle, featuredWidth: CGFloat? = nil) -> some View {
         NavigationLink { ArticleDetailView(article: article) } label: {
-            ArticleCard(article: article, prominent: prominent, coverSource: store.coverSources[article.id] ?? article.coverURL)
+            ArticleCard(article: article, featuredWidth: featuredWidth, coverSource: store.coverSources[article.id] ?? article.coverURL)
         }.buttonStyle(.plain)
     }
 }
 
 private struct ArticleCard: View {
     let article: NewsArticle
-    let prominent: Bool
+    let featuredWidth: CGFloat?
     let coverSource: String
+    private var prominent: Bool { featuredWidth != nil }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if prominent {
-                RemoteImage(source: coverSource, useKingfisher: true).aspectRatio(16.0 / 9, contentMode: .fit)
+            if let featuredWidth {
+                RemoteImage(source: coverSource, useKingfisher: true)
+                    .frame(width: featuredWidth, height: featuredWidth * 9 / 16)
             }
             HStack(alignment: .center, spacing: 12) {
                 VStack(alignment: .leading, spacing: 10) {
@@ -150,7 +175,10 @@ private struct ArticleCard: View {
                         .frame(width: 72, height: 72).clipShape(RoundedRectangle(cornerRadius: 12))
                 }
             }.padding(prominent ? 20 : 14)
-        }.background(Color.card, in: RoundedRectangle(cornerRadius: 22)).clipShape(RoundedRectangle(cornerRadius: 22))
+        }
+        .frame(width: featuredWidth, alignment: .leading)
+        .background(Color.card, in: RoundedRectangle(cornerRadius: 22))
+        .clipShape(RoundedRectangle(cornerRadius: 22))
     }
 }
 
