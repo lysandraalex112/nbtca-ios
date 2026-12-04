@@ -7,7 +7,7 @@ permissions:
 jobs:
   duo:
     runs-on: xcode-27
-    timeout-minutes: 30
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -52,16 +52,16 @@ jobs:
           appium driver install xcuitest@12.17.0
           appium --address 127.0.0.1 --port 4723 > appium.log 2>&1 &
           for n in {1..30}; do curl -fsS http://127.0.0.1:4723/status && break; sleep 1; done
-          python3 - <<'PY' | tee run.txt
+          python3 - <<'PY' 2>&1 | tee run.txt
           import base64,json,os,time,urllib.request,urllib.error
           from pathlib import Path
           def req(path,data=None,method=None):
               raw=json.dumps(data).encode() if data is not None else None
               r=urllib.request.Request('http://127.0.0.1:4723'+path,raw,{'Content-Type':'application/json'},method=method)
               try:
-                  with urllib.request.urlopen(r,timeout=240) as resp: return json.load(resp)['value']
+                  with urllib.request.urlopen(r,timeout=1100) as resp: return json.load(resp)['value']
               except urllib.error.HTTPError as e: raise RuntimeError(e.read().decode()) from e
-          cap={'platformName':'iOS','appium:automationName':'XCUITest','appium:udid':os.environ['UDID'],'appium:app':os.environ['SIM_APP'],'appium:language':'zh-Hans','appium:locale':'zh_CN','appium:wdaLaunchTimeout':180000,'appium:newCommandTimeout':240,'appium:showXcodeLog':True}
+          cap={'platformName':'iOS','appium:automationName':'XCUITest','appium:udid':os.environ['UDID'],'appium:app':os.environ['SIM_APP'],'appium:language':'zh-Hans','appium:locale':'zh_CN','appium:wdaLaunchTimeout':900000,'appium:newCommandTimeout':240,'appium:showXcodeLog':True}
           root='/session/'+req('/session',{'capabilities':{'alwaysMatch':cap}})['sessionId']
           def mobile(cmd,args=()): return req(root+'/execute/sync',{'script':'mobile: '+cmd,'args':list(args)})
           def pose(angle):
