@@ -20,7 +20,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: e54d652198b88c0b0ba7e459deaf41a583028d4d
+          ref: 233681bb3735bf9eef8bd5ba328c8949369571c7
           persist-credentials: false
       - name: Release without signing
         run: |
@@ -28,7 +28,7 @@ jobs:
           xcodebuild -version
           xcodebuild -jobs 2 -project nbtca.xcodeproj -scheme nbtca -configuration Release -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build 2>&1 | tee "$RUNNER_TEMP/release.log"
           grep -i 'warning:' "$RUNNER_TEMP/release.log" > "$RUNNER_TEMP/warnings.log" || true
-          if grep -viE 'appintentsmetadataprocessor.*warning: Metadata extraction skipped[,.] No AppIntents.framework dependency found' "$RUNNER_TEMP/warnings.log"; then exit 1; fi
+          if grep -n . "$RUNNER_TEMP/warnings.log"; then exit 1; fi
       - name: Run repository tests
         if: matrix.xcode == '27.1' && !cancelled()
         run: |
