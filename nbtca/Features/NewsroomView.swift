@@ -4,6 +4,7 @@ struct NewsroomView: View {
     @State private var store = NewsroomStore.shared
     @State private var category = "全部"
     @State private var search = ""
+    @State private var pagingGestureWidth: CGFloat?
     private var categories: [String] {
         ["全部"] + (store.feed?.categories ?? []).filter { $0 != "全部" }
     }
@@ -18,20 +19,12 @@ struct NewsroomView: View {
             VStack(spacing: 0) {
                 UpcomingCourseBanner()
                 categoryTabs
-                TabView(selection: $category) {
-                    ForEach(categories, id: \.self) { item in
-                        articlePage(for: item, columnCount: columnCount).tag(item)
-                    }
-                }
-                .tabViewStyle(.page(indexDisplayMode: .never))
+                articlePager(columnCount: columnCount)
             }
         }
         .background(Color.canvas).navigationTitle("拔电关机")
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "搜索资讯")
-        .onChange(of: categories) { _, values in
-            if !values.contains(category) { category = "全部" }
-        }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button("刷新", systemImage: "arrow.clockwise") {
@@ -63,7 +56,11 @@ struct NewsroomView: View {
                     }
                 }.padding(.horizontal, 20).padding(.vertical, 10)
             }
+            .clipped()
             .fixedSize(horizontal: false, vertical: true)
+            .onScrollGeometryChange(for: CGFloat.self, of: \.containerSize.width) { _, _ in
+                proxy.scrollTo(category, anchor: .center)
+            }
             .onChange(of: category) { _, selected in
                 withAnimation(.easeInOut(duration: 0.22)) {
                     proxy.scrollTo(selected, anchor: .center)
@@ -71,7 +68,62 @@ struct NewsroomView: View {
             }
         }.frame(maxWidth: AppLayout.gridMaxWidth).frame(maxWidth: .infinity)
     }
-    private func articlePage(for category: String, columnCount: Int) -> some View {
+
+    private func articlePager(columnCount: Int) -> some View {
+        GeometryReader { viewport in
+            let pageWidth = viewport.size.width
+            ScrollViewReader { proxy in
+                ScrollView(.horizontal) {
+                    HStack(spacing: 0) {
+                        ForEach(categories, id: \.self) { item in
+                            articlePage(for: item, columnCount: columnCount, viewportWidth: pageWidth)
+                                .frame(width: pageWidth, height: viewport.size.height)
+                                .id(item)
+                        }
+                    }
+                    .scrollTargetLayout()
+                }
+                .scrollIndicators(.hidden)
+                .scrollTargetBehavior(.viewAligned(limitBehavior: .alwaysByOne))
+                .onScrollGeometryChange(for: CGFloat.self, of: \.containerSize.width) { _, _ in
+                    pagingGestureWidth = nil
+                    proxy.scrollTo(category, anchor: .leading)
+                }
+                .onScrollPhaseChange { _, phase, context in
+                    let geometry = context.geometry
+                    if phase == .interacting {
+                        pagingGestureWidth = pageWidth
+                    } else if phase == .idle {
+                        // Resizing can end a swipe while the old offset still points into a different page.
+                        defer { pagingGestureWidth = nil }
+                        guard pageWidth > 0, pagingGestureWidth == pageWidth else { return }
+                        let offset = geometry.contentOffset.x + geometry.contentInsets.leading
+                        let index = Int((offset / pageWidth).rounded())
+                        if categories.indices.contains(index) {
+                            category = categories[index]
+                        }
+                    }
+                }
+                .onChange(of: category) { _, selected in
+                    withAnimation(.easeInOut(duration: 0.22)) {
+                        proxy.scrollTo(selected, anchor: .leading)
+                    }
+                }
+                .onChange(of: categories) { previous, updated in
+                    guard let index = updated.firstIndex(of: category) else {
+                        category = "全部"
+                        return
+                    }
+                    if previous.firstIndex(of: category) != index {
+                        proxy.scrollTo(category, anchor: .leading)
+                    }
+                }
+                .clipped()
+            }
+        }
+    }
+
+    private func articlePage(for category: String, columnCount: Int, viewportWidth: CGFloat) -> some View {
         let pageArticles = articles(in: category)
         let featuredIDs = Set(store.feed?.featured.map(\.id) ?? [])
         let featured = pageArticles.filter { featuredIDs.contains($0.id) }
@@ -110,7 +162,7 @@ struct NewsroomView: View {
                 } else if store.error == nil {
                     ContentUnavailableView("暂无资讯", systemImage: "newspaper")
                 }
-            }.pageContent(maxWidth: AppLayout.gridMaxWidth)
+            }.pageContent(maxWidth: AppLayout.gridMaxWidth, viewportWidth: viewportWidth)
         }
     }
 
