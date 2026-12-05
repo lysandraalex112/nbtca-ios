@@ -73,10 +73,15 @@ def source():
 
 
 def tap(label):
-    predicate = f'type == "XCUIElementTypeButton" AND label == {json.dumps(label, ensure_ascii=False)}'
-    elem = request(ROOT + "/element", {"using": "-ios predicate string", "value": predicate})
-    request(ROOT + "/element/" + elem["element-6066-11e4-a52e-4f735466cecf"] + "/click", {})
-    time.sleep(1)
+    tree = ET.fromstring(source())
+    btn = next((b for b in buttons(tree) if b.get("label") == label and n(b, "y") < 270), None)
+    if btn is None:
+        raise RuntimeError(f"Button {label} not found")
+    x, w = n(btn, "x"), n(btn, "width")
+    if x < 0 or x + w > 860:
+        raise RuntimeError(f"Button {label} outside viewport (x={x}, w={w})")
+    mobile("tap", {"x": x + w / 2, "y": n(btn, "y") + n(btn, "height") / 2})
+    time.sleep(1.5)
 
 
 def n(node, attribute):
