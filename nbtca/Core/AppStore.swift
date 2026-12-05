@@ -2,8 +2,10 @@ import SwiftUI
 import Security
 import CryptoKit
 import WebKit
+#if os(iOS)
 import LogtoClient
 import AuthenticationServices
+#endif
 
 @MainActor @Observable
 final class AppSettings {
@@ -138,6 +140,7 @@ final class AuthStore {
                               expires: Date().addingTimeInterval(tokens["expires_in"] as? Double ?? 3600),
                               preservingLogto: true, revision: currentRevision)
     }
+    #if os(iOS)
     func loginInBrowser() async throws {
         guard Logto.browserSignInEnabled else { throw APIError(message: "尚未启用系统浏览器登录") }
         guard !busy else { throw APIError(message: "已有登录正在进行") }
@@ -160,6 +163,7 @@ final class AuthStore {
         try await finishLogin(token: token, refreshToken: refreshToken, expires: Date(),
                               preservingLogto: false, revision: currentRevision)
     }
+    #endif
     private func finishLogin(token: String, refreshToken: String?, expires: Date,
                              preservingLogto: Bool, revision currentRevision: Int) async throws {
         try Task.checkCancellation()
