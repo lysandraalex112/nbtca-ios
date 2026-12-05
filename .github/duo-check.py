@@ -164,9 +164,12 @@ try:
     for attempt in range(25):
         try:
             tap("技术")
-            break
+            tab = selected_tab(ET.fromstring(source()))
+            if tab is not None and tab.get("label") == "技术":
+                break
         except RuntimeError:
-            time.sleep(2)
+            pass
+        time.sleep(2)
     else:
         record("setup-inconclusive")
         raise RuntimeError("Could not select 技术")
