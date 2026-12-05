@@ -12,10 +12,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - label: main
-            sha: 813019e67ac6e1e1c78de6171a71b7540ddc4aca
-          - label: pr5
-            sha: 1d8484d48d7326141c05ebd21edd319fc0ad8c47
+          - label: fixed
+            sha: 6510eae8998dbc82e2310181b85edcc571fbdbdd
+          - label: fixed-clipped
+            sha: 6510eae8998dbc82e2310181b85edcc571fbdbdd
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
       REVISION: ${{ matrix.sha }}
@@ -27,6 +27,22 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: 24
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          path: validation
+          persist-credentials: false
+      - name: Add clipping for the comparison variant
+        if: matrix.label == 'fixed-clipped'
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path("nbtca/Features/NewsroomView.swift")
+          source = path.read_text()
+          needle = "            .fixedSize(horizontal: false, vertical: true)"
+          assert source.count(needle) == 1
+          path.write_text(source.replace(needle, "            .clipped()\n" + needle))
+          PY
       - name: Build and start iPhone Duo
         run: |
           mkdir -p "$RUNNER_TEMP/duo"
@@ -52,54 +68,47 @@ jobs:
           appium driver install xcuitest@12.17.0
           appium --address 127.0.0.1 --port 4723 --keep-alive-timeout 1500 > appium.log 2>&1 &
           for n in {1..30}; do curl -fsS http://127.0.0.1:4723/status && break; sleep 1; done
-          python3 - <<'PY' 2>&1 | tee run.txt
-          import base64,json,os,time,urllib.request,urllib.error
-          from pathlib import Path
-          def req(path,data=None,method=None):
-              raw=json.dumps(data).encode() if data is not None else None
-              r=urllib.request.Request('http://127.0.0.1:4723'+path,raw,{'Content-Type':'application/json'},method=method)
-              try:
-                  with urllib.request.urlopen(r,timeout=1400) as resp: return json.load(resp)['value']
-              except urllib.error.HTTPError as e: raise RuntimeError(e.read().decode()) from e
-          cap={'platformName':'iOS','appium:automationName':'XCUITest','appium:udid':os.environ['UDID'],'appium:app':os.environ['SIM_APP'],'appium:language':'zh-Hans','appium:locale':'zh_CN','appium:wdaLaunchTimeout':1100000,'appium:newCommandTimeout':240,'appium:showXcodeLog':True}
-          root='/session/'+req('/session',{'capabilities':{'alwaysMatch':cap}})['sessionId']
-          def mobile(cmd,args=()): return req(root+'/execute/sync',{'script':'mobile: '+cmd,'args':list(args)})
-          def pose(angle):
-              mobile('setSimulatedHingeAngle',[{'angle':angle}]); time.sleep(4)
-              measured=mobile('getSimulatedHingeAngle'); print('hinge:',angle,measured,flush=True)
-              if isinstance(measured,dict): measured=measured.get('angle')
-              if not isinstance(measured,(int,float)) or abs(measured-angle)>8: raise RuntimeError('Hinge not verified')
-              return mobile('listDisplays')
-          def select(d): req(root+'/appium/settings',{'settings':{'currentDisplayId':d['id']}})
-          def snap(label,displays):
-              print(label,displays,flush=True); captured=0
-              for d in displays:
-                  try:
-                      select(d); Path(f'{label}-display-{d["id"]}.png').write_bytes(base64.b64decode(req(root+'/screenshot'))); captured+=1
-                  except RuntimeError as e: print('Display capture:',e,flush=True)
-              if not captured: raise RuntimeError('No screenshot captured')
-              Path(label+'-ui.xml').write_text(req(root+'/source'))
-          def tap(name):
-              value=f'type == "XCUIElementTypeButton" AND (label == "{name}" OR name == "{name}")'
-              el=req(root+'/element',{'using':'-ios predicate string','value':value})['element-6066-11e4-a52e-4f735466cecf']
-              req(root+'/element/'+el+'/click',{})
-          try:
-              displays=pose(180); select(max(displays,key=lambda d:d['metrics']['widthPixels']*d['metrics']['heightPixels']))
-              try: tap('资讯')
-              except RuntimeError: pass
-              for attempt in range(16):
-                  try: tap('技术'); break
-                  except RuntimeError: time.sleep(2)
-              else:
-                  snap('setup-inconclusive',displays); raise RuntimeError('Technology category not selectable')
-              time.sleep(3); snap('01-open-before',displays)
-              for tag,angle in [('02-closed',0),('03-reopened',180),('04-closed-again',0),('05-reopened-again',180)]: snap(tag,pose(angle))
-          finally:
-              req(root,method='DELETE')
-          PY
+          VARIANT=${{ matrix.label }} python3 -u "$GITHUB_WORKSPACE/validation/.github/duo-check.py" 2>&1 | tee run.txt
       - uses: actions/upload-artifact@v6
         if: always()
         with:
           name: duo-${{ matrix.label }}
           path: ${{ runner.temp }}/duo
+          retention-days: 14
+
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: xcode-27
+            xcode: "27.1"
+          - runner: macos-26
+            xcode: "26.3"
+    runs-on: ${{ matrix.runner }}
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_${{ matrix.xcode }}.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: 6510eae8998dbc82e2310181b85edcc571fbdbdd
+          persist-credentials: false
+      - name: Release without signing
+        run: |
+          set -o pipefail
+          xcodebuild -version
+          xcodebuild -jobs 2 -project nbtca.xcodeproj -scheme nbtca -configuration Release -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build 2>&1 | tee "$RUNNER_TEMP/release.log"
+          if grep -i 'warning:' "$RUNNER_TEMP/release.log"; then exit 1; fi
+      - name: Run repository tests
+        if: matrix.xcode == '27.1' && !cancelled()
+        run: |
+          set -o pipefail
+          python3 Scripts/test-academic.py 2>&1 | tee "$RUNNER_TEMP/tests.log"
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: build-xcode-${{ matrix.xcode }}
+          path: |
+            ${{ runner.temp }}/release.log
+            ${{ runner.temp }}/tests.log
           retention-days: 14
