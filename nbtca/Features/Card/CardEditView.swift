@@ -160,32 +160,7 @@ private struct CardCropView: View {
             VStack(spacing:16) {
                 Text("拖动调整位置，双指缩放 · 5:7 卡片比例").font(.caption).foregroundStyle(.secondary)
                 if let error { Text(error).foregroundStyle(.red) }
-                GeometryReader { available in
-                    let width = min(available.size.width,available.size.height / 1.4)
-                    if let image {
-                        let height = width * 1.4
-                        let g = CardCropGeometry(imageWidth:image.size.width,imageHeight:image.size.height,viewWidth:width,viewHeight:height,zoom:zoom,panX:pan.width,panY:pan.height)
-                        ZStack(alignment:.topLeading) {
-                            Color.gray.opacity(0.2)
-                            Image(uiImage:image).resizable().frame(width:image.size.width * g.scale,height:image.size.height * g.scale)
-                                .offset(x:-g.x * g.scale,y:-g.y * g.scale)
-                            Path { path in
-                                for index in 1...2 {
-                                    path.move(to:CGPoint(x:width * CGFloat(index) / 3,y:0)); path.addLine(to:CGPoint(x:width * CGFloat(index) / 3,y:height))
-                                    path.move(to:CGPoint(x:0,y:height * CGFloat(index) / 3)); path.addLine(to:CGPoint(x:width,y:height * CGFloat(index) / 3))
-                                }
-                            }.stroke(.white.opacity(0.7),lineWidth:1)
-                        }.frame(width:width,height:height).clipped().contentShape(Rectangle())
-                            .gesture(DragGesture().onChanged { value in pan = CGSize(width:dragStart.width + value.translation.width,height:dragStart.height + value.translation.height) }.onEnded { _ in
-                                let g = CardCropGeometry(imageWidth:image.size.width,imageHeight:image.size.height,viewWidth:width,viewHeight:height,zoom:zoom,panX:pan.width,panY:pan.height)
-                                pan = CGSize(width:(image.size.width * g.scale - width) / 2 - g.x * g.scale,height:(image.size.height * g.scale - height) / 2 - g.y * g.scale); dragStart = pan
-                            })
-                            .simultaneousGesture(MagnifyGesture().onChanged { zoom = min(4,max(1,zoomStart * $0.magnification)) }.onEnded { _ in zoomStart = zoom })
-                            .onAppear { viewport = CGSize(width:width,height:height) }
-                            .onChange(of:available.size) { _,_ in viewport = CGSize(width:width,height:height); pan = .zero; dragStart = .zero }
-                            .position(x:available.size.width / 2,y:available.size.height / 2)
-                    }
-                }
+                cropPreview
                 HStack {
                     Text("缩放")
                     Slider(value:Binding(get:{zoom},set:{zoom = $0; zoomStart = $0; pan = .zero; dragStart = .zero}),in:1...4)
@@ -206,6 +181,36 @@ private struct CardCropView: View {
                 }
         }.interactiveDismissDisabled(busy)
     }
+
+    private var cropPreview: some View {
+        GeometryReader { available in
+            let width = min(available.size.width,available.size.height / 1.4)
+            if let image {
+                let height = width * 1.4
+                let g = CardCropGeometry(imageWidth:image.size.width,imageHeight:image.size.height,viewWidth:width,viewHeight:height,zoom:zoom,panX:pan.width,panY:pan.height)
+                ZStack(alignment:.topLeading) {
+                    Color.gray.opacity(0.2)
+                    Image(uiImage:image).resizable().frame(width:image.size.width * g.scale,height:image.size.height * g.scale)
+                        .offset(x:-g.x * g.scale,y:-g.y * g.scale)
+                    Path { path in
+                        for index in 1...2 {
+                            path.move(to:CGPoint(x:width * CGFloat(index) / 3,y:0)); path.addLine(to:CGPoint(x:width * CGFloat(index) / 3,y:height))
+                            path.move(to:CGPoint(x:0,y:height * CGFloat(index) / 3)); path.addLine(to:CGPoint(x:width,y:height * CGFloat(index) / 3))
+                        }
+                    }.stroke(.white.opacity(0.7),lineWidth:1)
+                }.frame(width:width,height:height).clipped().contentShape(Rectangle())
+                    .gesture(DragGesture().onChanged { value in pan = CGSize(width:dragStart.width + value.translation.width,height:dragStart.height + value.translation.height) }.onEnded { _ in
+                        let g = CardCropGeometry(imageWidth:image.size.width,imageHeight:image.size.height,viewWidth:width,viewHeight:height,zoom:zoom,panX:pan.width,panY:pan.height)
+                        pan = CGSize(width:(image.size.width * g.scale - width) / 2 - g.x * g.scale,height:(image.size.height * g.scale - height) / 2 - g.y * g.scale); dragStart = pan
+                    })
+                    .simultaneousGesture(MagnifyGesture().onChanged { zoom = min(4,max(1,zoomStart * $0.magnification)) }.onEnded { _ in zoomStart = zoom })
+                    .onAppear { viewport = CGSize(width:width,height:height) }
+                    .onChange(of:available.size) { _,_ in viewport = CGSize(width:width,height:height); pan = .zero; dragStart = .zero }
+                    .position(x:available.size.width / 2,y:available.size.height / 2)
+            }
+        }
+    }
+
     private func crop() {
         guard let image, viewport.width > 0, viewport.height > 0 else { return }
         let g = CardCropGeometry(imageWidth:image.size.width,imageHeight:image.size.height,viewWidth:viewport.width,viewHeight:viewport.height,zoom:zoom,panX:pan.width,panY:pan.height)
