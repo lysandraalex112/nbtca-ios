@@ -56,6 +56,7 @@ struct NewsroomView: View {
                     }
                 }.padding(.horizontal, 20).padding(.vertical, 10)
             }
+            .clipped()
             .fixedSize(horizontal: false, vertical: true)
             .onScrollGeometryChange(for: CGFloat.self, of: \.containerSize.width) { _, _ in
                 proxy.scrollTo(category, anchor: .center)
@@ -75,7 +76,7 @@ struct NewsroomView: View {
                 ScrollView(.horizontal) {
                     HStack(spacing: 0) {
                         ForEach(categories, id: \.self) { item in
-                            articlePage(for: item, columnCount: columnCount)
+                            articlePage(for: item, columnCount: columnCount, viewportWidth: pageWidth)
                                 .frame(width: pageWidth, height: viewport.size.height)
                                 .id(item)
                         }
@@ -122,7 +123,7 @@ struct NewsroomView: View {
         }
     }
 
-    private func articlePage(for category: String, columnCount: Int) -> some View {
+    private func articlePage(for category: String, columnCount: Int, viewportWidth: CGFloat) -> some View {
         let pageArticles = articles(in: category)
         let featuredIDs = Set(store.feed?.featured.map(\.id) ?? [])
         let featured = pageArticles.filter { featuredIDs.contains($0.id) }
@@ -161,7 +162,7 @@ struct NewsroomView: View {
                 } else if store.error == nil {
                     ContentUnavailableView("暂无资讯", systemImage: "newspaper")
                 }
-            }.pageContent(maxWidth: AppLayout.gridMaxWidth)
+            }.pageContent(maxWidth: AppLayout.gridMaxWidth, viewportWidth: viewportWidth)
         }
     }
 
