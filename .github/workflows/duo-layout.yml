@@ -13,9 +13,9 @@ jobs:
       matrix:
         include:
           - label: fixed
-            sha: 6510eae8998dbc82e2310181b85edcc571fbdbdd
-          - label: fixed-clipped
-            sha: 6510eae8998dbc82e2310181b85edcc571fbdbdd
+            sha: cecb4467aac8506ff539c39faf9d6454bb5a7885
+          - label: fixed-unclipped
+            sha: cecb4467aac8506ff539c39faf9d6454bb5a7885
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
       REVISION: ${{ matrix.sha }}
@@ -32,16 +32,16 @@ jobs:
           ref: ${{ github.sha }}
           path: validation
           persist-credentials: false
-      - name: Add clipping for the comparison variant
-        if: matrix.label == 'fixed-clipped'
+      - name: Remove tab clipping for the comparison variant
+        if: matrix.label == 'fixed-unclipped'
         run: |
           python3 - <<'PY'
           from pathlib import Path
           path = Path("nbtca/Features/NewsroomView.swift")
           source = path.read_text()
-          needle = "            .fixedSize(horizontal: false, vertical: true)"
+          needle = "            .clipped()\n            .fixedSize(horizontal: false, vertical: true)"
           assert source.count(needle) == 1
-          path.write_text(source.replace(needle, "            .clipped()\n" + needle))
+          path.write_text(source.replace(needle, "            .fixedSize(horizontal: false, vertical: true)"))
           PY
       - name: Build and start iPhone Duo
         run: |
@@ -91,7 +91,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: 6510eae8998dbc82e2310181b85edcc571fbdbdd
+          ref: cecb4467aac8506ff539c39faf9d6454bb5a7885
           persist-credentials: false
       - name: Release without signing
         run: |
