@@ -22,7 +22,7 @@ with tempfile.TemporaryDirectory(prefix="nbtca-academic-tests-") as folder:
         shutil.copy2(repo / "nbtca" / "Core" / name, sources / name)
     for name in ("NewsroomStore.swift", "ArticlePage.swift", "ArticleCache.swift", "RepairStore.swift", "PhotoProcessor.swift"):
         shutil.copy2(repo / "nbtca" / "Features" / name, sources / name)
-    for name in ("CardModels.swift", "CardMediaProcessor.swift", "CardClient.swift"):
+    for name in ("CardModels.swift", "CardMediaProcessor.swift", "CardClient.swift", "CardOAuth.swift"):
         shutil.copy2(repo / "nbtca" / "Features" / "Card" / name, sources / name)
     for name in ("PublicContentTests.swift", "CardTests.swift", "CardRequestTests.swift", "AcademicTests.swift", "AcademicStoreTests.swift", "OptimizationTests.swift", "nbtcaTests.swift", "NewsroomTests.swift", "TimetableTests.swift", "TimetableCacheTests.swift", "ArticlePageTests.swift", "DormitoryReportTests.swift"):
         shutil.copy2(repo / "nbtcaTests" / name, tests / name)

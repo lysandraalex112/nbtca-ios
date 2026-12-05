@@ -11,10 +11,10 @@ extension Color {
 
 extension View {
     /// Use the scroll viewport's width rather than an image or long line's ideal width.
-    func pageContent(maxWidth: CGFloat = 800, padding: CGFloat = 20) -> some View {
+    func pageContent(maxWidth: CGFloat = 800, padding: CGFloat = 20, viewportWidth: CGFloat? = nil) -> some View {
         self.padding(padding)
-            .containerRelativeFrame(.horizontal) { viewportWidth, _ in
-                min(viewportWidth, maxWidth)
+            .containerRelativeFrame(.horizontal) { containerWidth, _ in
+                min(viewportWidth ?? containerWidth, maxWidth)
             }
             .frame(maxWidth: .infinity)
     }
