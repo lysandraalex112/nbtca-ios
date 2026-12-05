@@ -20,7 +20,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: 1496e3e5b394d88aac6eb996b4c78f63a978a5bf
+          ref: 9d4ef62eecf5303cbadafc8a79b6a318c6d69cdd
           persist-credentials: false
       - name: Release without signing
         run: |
